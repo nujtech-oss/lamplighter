@@ -1,0 +1,9 @@
+node_modules/
+out/
+*.vsix
+.DS_Store
+
+# Agent context stays local: it is not published with the source.
+CLAUDE.md
+AGENTS.md
+.claude/

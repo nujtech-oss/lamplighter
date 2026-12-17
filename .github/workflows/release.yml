@@ -1,0 +1,36 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  publish:
+    # Publishes only from the public repository. A v* tag pushed while the
+    # code incubates privately in nujtech must not reach the Marketplace.
+    if: github.repository == 'nujtech-oss/lamplighter'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # create the GitHub release
+      id-token: write   # Marketplace trusted publishing (OIDC)
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Tag must match package.json version
+        run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+      - name: Package
+        run: npx vsce package --no-dependencies -o lamplighter.vsix
+      - name: Publish to VS Code Marketplace (trusted publishing, no token)
+        run: npx vsce publish --oidc --packagePath lamplighter.vsix --skip-duplicate
+      - name: Publish to Open VSX
+        run: npx --yes ovsx publish lamplighter.vsix -p "$OVSX_PAT" --skip-duplicate
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+      - name: GitHub release with the .vsix attached
+        run: gh release create "$GITHUB_REF_NAME" lamplighter.vsix --generate-notes --verify-tag
+        env:
+          GH_TOKEN: ${{ github.token }}

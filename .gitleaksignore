@@ -1,0 +1,8 @@
+# gitleaks findings reviewed and accepted, by fingerprint (file:rule:line, in any commit).
+# Each exempts that one finding and nothing else.
+#
+# Test fixtures: a made-up AWS key id, used to prove the secret guards stop a
+# run that writes a key. Not a real key. Reviewed 2026-12-17.
+test/git.test.ts:aws-access-token:27
+test/guards.test.ts:aws-access-token:14
+test/runner.test.ts:aws-access-token:77

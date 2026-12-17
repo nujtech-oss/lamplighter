@@ -1,0 +1,591 @@
+{
+  "name": "lamplighter",
+  "displayName": "Lamplighter",
+  "description": "Run AI coding agents on a schedule on your own machine, with spend limits and safety checks before anything is pushed. Works with Claude Code; early support for Codex, Copilot CLI and Cursor CLI.",
+  "version": "0.1.0",
+  "private": true,
+  "publisher": "nujtech",
+  "author": {
+    "name": "Nujtech"
+  },
+  "license": "Apache-2.0",
+  "icon": "images/icon.png",
+  "galleryBanner": {
+    "color": "#232745",
+    "theme": "dark"
+  },
+  "pricing": "Free",
+  "engines": {
+    "vscode": "^1.95.0",
+    "node": ">=20"
+  },
+  "categories": [
+    "AI"
+  ],
+  "keywords": [
+    "ai agents",
+    "claude code",
+    "codex",
+    "copilot cli",
+    "cursor",
+    "scheduler",
+    "cron",
+    "background agents",
+    "worktree",
+    "secret scan",
+    "code review",
+    "automation"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "workspaceContains:.lamplighter",
+    "workspaceContains:*/.lamplighter",
+    "onView:lamplighter.loops",
+    "onCustomEditor:lamplighter.loopEditor",
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "lamplighter",
+          "title": "Lamplighter",
+          "icon": "images/lamp.svg"
+        }
+      ]
+    },
+    "views": {
+      "lamplighter": [
+        {
+          "id": "lamplighter.loops",
+          "name": "Loops"
+        },
+        {
+          "id": "lamplighter.runs",
+          "name": "Recent runs"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "lamplighter.newLoop",
+        "title": "New loop",
+        "category": "Lamplighter",
+        "icon": "$(add)"
+      },
+      {
+        "command": "lamplighter.refresh",
+        "title": "Refresh",
+        "category": "Lamplighter",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "lamplighter.runNow",
+        "title": "Run now",
+        "category": "Lamplighter",
+        "icon": "$(play)"
+      },
+      {
+        "command": "lamplighter.pause",
+        "title": "Pause loop",
+        "category": "Lamplighter",
+        "icon": "$(debug-pause)"
+      },
+      {
+        "command": "lamplighter.resume",
+        "title": "Resume loop",
+        "category": "Lamplighter",
+        "icon": "$(debug-start)"
+      },
+      {
+        "command": "lamplighter.duplicate",
+        "title": "Duplicate loop",
+        "category": "Lamplighter"
+      },
+      {
+        "command": "lamplighter.delete",
+        "title": "Delete loop",
+        "category": "Lamplighter",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "lamplighter.openLoop",
+        "title": "Open loop",
+        "category": "Lamplighter"
+      },
+      {
+        "command": "lamplighter.openAsText",
+        "title": "Open as text",
+        "category": "Lamplighter",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "lamplighter.showNextRuns",
+        "title": "Show next 5 run times",
+        "category": "Lamplighter"
+      },
+      {
+        "command": "lamplighter.openRun",
+        "title": "Open run details",
+        "category": "Lamplighter"
+      },
+      {
+        "command": "lamplighter.schedulerOn",
+        "title": "Turn scheduler on",
+        "category": "Lamplighter"
+      },
+      {
+        "command": "lamplighter.schedulerOff",
+        "title": "Turn scheduler off",
+        "category": "Lamplighter"
+      },
+      {
+        "command": "lamplighter.schedulerMenu",
+        "title": "Scheduler",
+        "category": "Lamplighter",
+        "icon": "$(clock)"
+      },
+      {
+        "command": "lamplighter.archive",
+        "title": "Archive loop",
+        "category": "Lamplighter",
+        "icon": "$(archive)"
+      },
+      {
+        "command": "lamplighter.restore",
+        "title": "Restore loop",
+        "category": "Lamplighter",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "lamplighter.archiveRun",
+        "title": "Archive run",
+        "category": "Lamplighter",
+        "icon": "$(archive)"
+      },
+      {
+        "command": "lamplighter.unarchiveRun",
+        "title": "Unarchive run",
+        "category": "Lamplighter",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "lamplighter.archiveFinishedRuns",
+        "title": "Archive finished runs",
+        "category": "Lamplighter",
+        "icon": "$(archive)"
+      },
+      {
+        "command": "lamplighter.showArchivedRuns",
+        "title": "Show archived runs",
+        "category": "Lamplighter",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "lamplighter.hideArchivedRuns",
+        "title": "Hide archived runs",
+        "category": "Lamplighter",
+        "icon": "$(eye-closed)"
+      },
+      {
+        "command": "lamplighter.openForm",
+        "title": "Open in loop editor",
+        "category": "Lamplighter",
+        "icon": "$(preview)"
+      },
+      {
+        "command": "lamplighter.checkSetup",
+        "title": "Check setup",
+        "category": "Lamplighter",
+        "icon": "$(checklist)"
+      },
+      {
+        "command": "lamplighter.openWalkthrough",
+        "title": "Get started",
+        "category": "Lamplighter",
+        "icon": "$(book)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "lamplighter.newLoop",
+          "when": "view == lamplighter.loops",
+          "group": "navigation@1"
+        },
+        {
+          "command": "lamplighter.schedulerMenu",
+          "when": "view == lamplighter.loops",
+          "group": "navigation@2"
+        },
+        {
+          "command": "lamplighter.refresh",
+          "when": "view == lamplighter.loops",
+          "group": "navigation@3"
+        },
+        {
+          "command": "lamplighter.archiveFinishedRuns",
+          "when": "view == lamplighter.runs",
+          "group": "navigation@1"
+        },
+        {
+          "command": "lamplighter.showArchivedRuns",
+          "when": "view == lamplighter.runs && !lamplighter.showArchivedRuns",
+          "group": "navigation@2"
+        },
+        {
+          "command": "lamplighter.hideArchivedRuns",
+          "when": "view == lamplighter.runs && lamplighter.showArchivedRuns",
+          "group": "navigation@2"
+        },
+        {
+          "command": "lamplighter.checkSetup",
+          "when": "view == lamplighter.loops",
+          "group": "1_setup@1"
+        },
+        {
+          "command": "lamplighter.openWalkthrough",
+          "when": "view == lamplighter.loops",
+          "group": "1_setup@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "lamplighter.runNow",
+          "when": "view == lamplighter.loops && viewItem =~ /^loop\\.(active|paused)$/",
+          "group": "inline@1"
+        },
+        {
+          "command": "lamplighter.pause",
+          "when": "view == lamplighter.loops && viewItem =~ /^loop\\.active/",
+          "group": "inline@2"
+        },
+        {
+          "command": "lamplighter.resume",
+          "when": "view == lamplighter.loops && viewItem =~ /^loop\\.paused/",
+          "group": "inline@2"
+        },
+        {
+          "command": "lamplighter.runNow",
+          "when": "view == lamplighter.loops && viewItem =~ /^loop\\.(active|paused)$/",
+          "group": "1_run@1"
+        },
+        {
+          "command": "lamplighter.pause",
+          "when": "view == lamplighter.loops && viewItem =~ /^loop\\.active/",
+          "group": "1_run@2"
+        },
+        {
+          "command": "lamplighter.resume",
+          "when": "view == lamplighter.loops && viewItem =~ /^loop\\.paused/",
+          "group": "1_run@2"
+        },
+        {
+          "command": "lamplighter.showNextRuns",
+          "when": "view == lamplighter.loops && viewItem =~ /^loop\\.(active|paused)/",
+          "group": "1_run@3"
+        },
+        {
+          "command": "lamplighter.openAsText",
+          "when": "view == lamplighter.loops && viewItem =~ /^loop\\./",
+          "group": "2_edit@1"
+        },
+        {
+          "command": "lamplighter.duplicate",
+          "when": "view == lamplighter.loops && viewItem =~ /^loop\\.(active|paused)/",
+          "group": "2_edit@2"
+        },
+        {
+          "command": "lamplighter.delete",
+          "when": "view == lamplighter.loops && viewItem =~ /^loop\\./",
+          "group": "3_danger@1"
+        },
+        {
+          "command": "lamplighter.openRun",
+          "when": "view == lamplighter.runs && viewItem =~ /^run/"
+        },
+        {
+          "command": "lamplighter.archive",
+          "when": "view == lamplighter.loops && viewItem =~ /^loop\\.(active|paused)/",
+          "group": "3_danger@0"
+        },
+        {
+          "command": "lamplighter.restore",
+          "when": "view == lamplighter.loops && viewItem == loop.archived",
+          "group": "inline@1"
+        },
+        {
+          "command": "lamplighter.restore",
+          "when": "view == lamplighter.loops && viewItem == loop.archived",
+          "group": "1_run@1"
+        },
+        {
+          "command": "lamplighter.archiveRun",
+          "when": "view == lamplighter.runs && viewItem == run",
+          "group": "inline@1"
+        },
+        {
+          "command": "lamplighter.archiveRun",
+          "when": "view == lamplighter.runs && viewItem == run",
+          "group": "1_run@1"
+        },
+        {
+          "command": "lamplighter.unarchiveRun",
+          "when": "view == lamplighter.runs && viewItem == run.archived",
+          "group": "inline@1"
+        },
+        {
+          "command": "lamplighter.unarchiveRun",
+          "when": "view == lamplighter.runs && viewItem == run.archived",
+          "group": "1_run@1"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "lamplighter.runNow",
+          "when": "resourceFilename =~ /\\.loop\\.md$/",
+          "group": "navigation"
+        },
+        {
+          "command": "lamplighter.openAsText",
+          "when": "resourceFilename =~ /\\.loop\\.md$/ && activeCustomEditorId == lamplighter.loopEditor",
+          "group": "navigation@2"
+        },
+        {
+          "command": "lamplighter.openForm",
+          "when": "resourceFilename =~ /\\.loop\\.md$/ && activeCustomEditorId != lamplighter.loopEditor",
+          "group": "navigation@2"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "lamplighter.openRun",
+          "when": "false"
+        },
+        {
+          "command": "lamplighter.openLoop",
+          "when": "false"
+        },
+        {
+          "command": "lamplighter.pause",
+          "when": "resourceFilename =~ /\\.loop\\.md$/"
+        },
+        {
+          "command": "lamplighter.resume",
+          "when": "resourceFilename =~ /\\.loop\\.md$/"
+        },
+        {
+          "command": "lamplighter.duplicate",
+          "when": "resourceFilename =~ /\\.loop\\.md$/"
+        },
+        {
+          "command": "lamplighter.delete",
+          "when": "resourceFilename =~ /\\.loop\\.md$/"
+        },
+        {
+          "command": "lamplighter.openAsText",
+          "when": "resourceFilename =~ /\\.loop\\.md$/"
+        },
+        {
+          "command": "lamplighter.runNow",
+          "when": "resourceFilename =~ /\\.loop\\.md$/"
+        },
+        {
+          "command": "lamplighter.archive",
+          "when": "resourceFilename =~ /\\.loop\\.md$/"
+        },
+        {
+          "command": "lamplighter.restore",
+          "when": "resourceFilename =~ /\\.loop\\.md$/"
+        },
+        {
+          "command": "lamplighter.archiveRun",
+          "when": "false"
+        },
+        {
+          "command": "lamplighter.unarchiveRun",
+          "when": "false"
+        },
+        {
+          "command": "lamplighter.showArchivedRuns",
+          "when": "!lamplighter.showArchivedRuns"
+        },
+        {
+          "command": "lamplighter.hideArchivedRuns",
+          "when": "lamplighter.showArchivedRuns"
+        },
+        {
+          "command": "lamplighter.openForm",
+          "when": "resourceFilename =~ /\\.loop\\.md$/ && activeCustomEditorId != lamplighter.loopEditor"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Lamplighter",
+      "properties": {
+        "lamplighter.scanClaudeDesktop": {
+          "type": "boolean",
+          "default": true,
+          "description": "List Claude Desktop local scheduled tasks from ~/.claude/scheduled-tasks."
+        },
+        "lamplighter.scanClaudeCode": {
+          "type": "boolean",
+          "default": true,
+          "description": "List Claude Code tasks from .claude/scheduled_tasks.json and claude-code-scheduler files."
+        },
+        "lamplighter.scanVSCodeAutomations": {
+          "type": "boolean",
+          "default": true,
+          "description": "List exported VS Code automations (*.automation.md) in the workspace."
+        },
+        "lamplighter.openLoopsIn": {
+          "type": "string",
+          "enum": [
+            "form",
+            "text"
+          ],
+          "enumDescriptions": [
+            "Open loop files in the loop editor form, wherever they are opened from.",
+            "Open loop files as plain text. The form stays one click away."
+          ],
+          "default": "form",
+          "description": "How loop files (.lamplighter/*.loop.md) open."
+        },
+        "lamplighter.notifications": {
+          "type": "string",
+          "enum": [
+            "needsReview",
+            "all",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Tell me when a scheduled run fails, is held by a check, or leaves changes to review.",
+            "Tell me whenever a scheduled run finishes.",
+            "No notifications. The badge on the Lamplighter icon still counts runs that need review."
+          ],
+          "default": "needsReview",
+          "description": "Notifications for loop runs that finish in the background."
+        }
+      }
+    },
+    "customEditors": [
+      {
+        "viewType": "lamplighter.loopEditor",
+        "displayName": "Lamplighter loop editor",
+        "selector": [
+          {
+            "filenamePattern": "*.loop.md"
+          }
+        ],
+        "priority": "default"
+      }
+    ],
+    "viewsWelcome": [
+      {
+        "view": "lamplighter.loops",
+        "contents": "Lamplighter runs AI coding agents on a schedule, each in its own copy of your repo, and keeps the results for you to review.\n[New loop](command:lamplighter.newLoop)\nStart from a ready-made loop such as \"Fix failing tests every night\".\n[Get started](command:lamplighter.openWalkthrough)\nNot sure your agents are ready? [Check setup](command:lamplighter.checkSetup)."
+      },
+      {
+        "view": "lamplighter.runs",
+        "contents": "Runs appear here. Click one to see what the agent did, the diff, and to keep or discard it."
+      }
+    ],
+    "walkthroughs": [
+      {
+        "id": "start",
+        "title": "Get started with Lamplighter",
+        "description": "Run an AI coding agent on a schedule, with safety checks before anything is committed or pushed.",
+        "steps": [
+          {
+            "id": "setup",
+            "title": "Check your setup",
+            "description": "Lamplighter drives the agent CLIs you already use: Claude Code, or Codex, Copilot CLI or Cursor CLI (early support). One is enough. It also needs git.\n[Check setup](command:lamplighter.checkSetup)",
+            "media": {
+              "svg": "media/walkthrough/setup.svg",
+              "altText": "A setup checklist with agents found and the scheduler off"
+            },
+            "completionEvents": [
+              "onCommand:lamplighter.checkSetup"
+            ]
+          },
+          {
+            "id": "newLoop",
+            "title": "Create a loop",
+            "description": "Start from a ready-made loop such as \"Fix failing tests every night\". It is a Markdown file in the project's .lamplighter folder, so it can be reviewed and committed like code.\n[New loop](command:lamplighter.newLoop)",
+            "media": {
+              "svg": "media/walkthrough/new-loop.svg",
+              "altText": "Ready-made loops to start from"
+            },
+            "completionEvents": [
+              "onCommand:lamplighter.newLoop"
+            ]
+          },
+          {
+            "id": "runNow",
+            "title": "Run it now",
+            "description": "Try the loop once before scheduling it. It runs in its own copy of the repo, and every change goes through the secret, package and conflict checks before it is committed.\n[Run now](command:lamplighter.runNow)",
+            "media": {
+              "svg": "media/walkthrough/run-now.svg",
+              "altText": "A finished run with every safety check passed"
+            },
+            "completionEvents": [
+              "onCommand:lamplighter.runNow"
+            ]
+          },
+          {
+            "id": "review",
+            "title": "Review, then let it run on schedule",
+            "description": "Runs that need you collect under Needs review, with a count on the Lamplighter icon. Push, keep or discard each one. Turn the scheduler on and loops run on time even with the editor closed.\n[Show runs](command:lamplighter.runs.focus)\n[Turn the scheduler on](command:lamplighter.schedulerOn)",
+            "media": {
+              "svg": "media/walkthrough/review.svg",
+              "altText": "The sidebar with a needs-review badge and the runs inbox"
+            },
+            "completionEvents": [
+              "onCommand:lamplighter.schedulerOn"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "scripts": {
+    "build": "esbuild src/extension.ts src/cli.ts --bundle --platform=node --target=node20 --format=cjs --external:vscode --outdir=out --sourcemap",
+    "watch": "tsc -p . --watch",
+    "typecheck": "tsc -p . --noEmit",
+    "test": "vitest run",
+    "package": "vsce package --no-dependencies",
+    "vscode:prepublish": "npm run build -- --minify"
+  },
+  "dependencies": {
+    "yaml": "^2.8.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.0",
+    "@types/vscode": "~1.95.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "typescript": "~5.9.0",
+    "vitest": "^4.1.12"
+  },
+  "bin": {
+    "lamp": "./out/cli.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nujtech-oss/lamplighter"
+  },
+  "bugs": {
+    "url": "https://github.com/nujtech-oss/lamplighter/issues"
+  },
+  "homepage": "https://github.com/nujtech-oss/lamplighter#readme",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Lamplighter runs AI agents and git in this folder, so it only works in trusted workspaces."
+    },
+    "virtualWorkspaces": false
+  },
+  "extensionKind": [
+    "workspace"
+  ]
+}

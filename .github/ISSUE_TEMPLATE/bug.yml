@@ -1,0 +1,28 @@
+name: Bug
+description: A loop, run, guard or the sidebar does not behave as expected
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: agent
+    attributes: { label: Agent, options: ["Claude Code", "Codex", "Copilot", "Cursor", "Not agent specific"] }
+    validations: { required: true }
+  - type: input
+    id: editor
+    attributes: { label: Editor, OS and Lamplighter version, placeholder: "e.g. VS Code 1.107, macOS 26, Lamplighter 0.1.0" }
+    validations: { required: true }
+  - type: textarea
+    id: loop
+    attributes:
+      label: Loop file
+      description: The frontmatter of the loop file. Remove anything private.
+      render: markdown
+  - type: textarea
+    id: what
+    attributes: { label: What happened and what you expected }
+    validations: { required: true }
+  - type: textarea
+    id: log
+    attributes:
+      label: Output of `lamp runs --json` for the run (optional)
+      description: Secrets are scrubbed from the run log, but check before posting.
+      render: json

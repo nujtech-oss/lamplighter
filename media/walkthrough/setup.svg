@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 240" role="img" aria-label="A setup checklist: Claude Code, Codex and git found, scheduler off">
+  <style>
+    .bg { fill: var(--vscode-editor-background, #1e1e1e); }
+    .card { fill: var(--vscode-sideBar-background, #252526); stroke: var(--vscode-panel-border, #8884); }
+    .t { fill: var(--vscode-foreground, #ccc); font: 600 13px var(--vscode-font-family, sans-serif); }
+    .s { fill: var(--vscode-descriptionForeground, #999); font: 12px var(--vscode-font-family, sans-serif); }
+    .ok { fill: var(--vscode-testing-iconPassed, #3a3); }
+    .off { fill: none; stroke: var(--vscode-descriptionForeground, #999); stroke-width: 1.5; }
+    .mark { fill: none; stroke: var(--vscode-editor-background, #1e1e1e); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  </style>
+  <rect class="bg" width="400" height="240"/>
+  <rect class="card" x="40" y="24" width="320" height="192" rx="8"/>
+  <text class="t" x="60" y="52">Lamplighter setup</text>
+  <g transform="translate(60 72)">
+    <circle class="ok" cx="8" cy="8" r="8"/><path class="mark" d="M4 8l3 3 5-6"/>
+    <text class="t" x="26" y="13">Claude Code</text><text class="s" x="190" y="13">found</text>
+  </g>
+  <g transform="translate(60 104)">
+    <circle class="ok" cx="8" cy="8" r="8"/><path class="mark" d="M4 8l3 3 5-6"/>
+    <text class="t" x="26" y="13">Codex CLI</text><text class="s" x="190" y="13">found</text>
+  </g>
+  <g transform="translate(60 136)">
+    <circle class="ok" cx="8" cy="8" r="8"/><path class="mark" d="M4 8l3 3 5-6"/>
+    <text class="t" x="26" y="13">git 2.45</text><text class="s" x="190" y="13">conflict check ready</text>
+  </g>
+  <g transform="translate(60 168)">
+    <circle class="off" cx="8" cy="8" r="7"/>
+    <text class="t" x="26" y="13">Scheduler</text><text class="s" x="190" y="13">off: pick to turn on</text>
+  </g>
+</svg>

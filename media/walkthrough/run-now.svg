@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 240" role="img" aria-label="A finished run with every safety check passed and two changed files">
+  <style>
+    .bg { fill: var(--vscode-editor-background, #1e1e1e); }
+    .card { fill: var(--vscode-sideBar-background, #252526); stroke: var(--vscode-panel-border, #8884); }
+    .t { fill: var(--vscode-foreground, #ccc); font: 600 13px var(--vscode-font-family, sans-serif); }
+    .h { fill: var(--vscode-foreground, #ccc); font: 600 15px var(--vscode-font-family, sans-serif); }
+    .s { fill: var(--vscode-descriptionForeground, #999); font: 11px var(--vscode-font-family, sans-serif); }
+    .m { fill: var(--vscode-foreground, #ccc); font: 12px var(--vscode-editor-font-family, monospace); }
+    .pass { fill: var(--vscode-testing-iconPassed, #3a3); }
+    .pt { fill: var(--vscode-editor-background, #1e1e1e); font: 700 9px var(--vscode-font-family, sans-serif); letter-spacing: .04em; }
+    .btn { fill: var(--vscode-button-background, #0e639c); }
+    .bt { fill: var(--vscode-button-foreground, #fff); font: 600 12px var(--vscode-font-family, sans-serif); }
+  </style>
+  <rect class="bg" width="400" height="240"/>
+  <text class="h" x="24" y="34">nightly-tests</text>
+  <rect class="pass" x="128" y="21" width="66" height="17" rx="8"/><text class="pt" x="137" y="33">FINISHED</text>
+  <text class="s" x="24" y="52">2 min 14 s · $0.18 · claude-code</text>
+  <text class="t" x="24" y="80">Safety checks</text>
+  <g>
+    <rect class="card" x="24" y="90" width="84" height="44" rx="5"/><text class="s" x="32" y="106">Limits</text><rect class="pass" x="32" y="113" width="48" height="14" rx="7"/><text class="pt" x="38" y="123">PASSED</text>
+    <rect class="card" x="114" y="90" width="84" height="44" rx="5"/><text class="s" x="122" y="106">Secret scan</text><rect class="pass" x="122" y="113" width="48" height="14" rx="7"/><text class="pt" x="128" y="123">PASSED</text>
+    <rect class="card" x="204" y="90" width="84" height="44" rx="5"/><text class="s" x="212" y="106">Packages</text><rect class="pass" x="212" y="113" width="48" height="14" rx="7"/><text class="pt" x="218" y="123">PASSED</text>
+    <rect class="card" x="294" y="90" width="84" height="44" rx="5"/><text class="s" x="302" y="106">Conflicts</text><rect class="pass" x="302" y="113" width="48" height="14" rx="7"/><text class="pt" x="308" y="123">PASSED</text>
+  </g>
+  <rect class="card" x="24" y="146" width="354" height="56" rx="5"/>
+  <text class="m" x="36" y="168">M  src/parser.ts</text><text class="s" x="330" y="168">Diff</text>
+  <text class="m" x="36" y="190">M  test/parser.test.ts</text><text class="s" x="330" y="190">Diff</text>
+  <rect class="btn" x="24" y="210" width="110" height="24" rx="4"/><text class="bt" x="38" y="226">Mark reviewed</text>
+</svg>

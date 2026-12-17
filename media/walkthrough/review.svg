@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 240" role="img" aria-label="The sidebar with a needs-review badge, loops showing their next run, and the runs inbox">
+  <style>
+    .bg { fill: var(--vscode-editor-background, #1e1e1e); }
+    .bar { fill: var(--vscode-activityBar-background, #333); }
+    .side { fill: var(--vscode-sideBar-background, #252526); }
+    .badge { fill: var(--vscode-activityBarBadge-background, #007acc); }
+    .bt { fill: var(--vscode-activityBarBadge-foreground, #fff); font: 700 10px var(--vscode-font-family, sans-serif); }
+    .icon { fill: none; stroke: var(--vscode-activityBar-foreground, #fff); stroke-width: 1.6; }
+    .h { fill: var(--vscode-sideBarTitle-foreground, #bbb); font: 700 11px var(--vscode-font-family, sans-serif); letter-spacing: .06em; }
+    .t { fill: var(--vscode-foreground, #ccc); font: 13px var(--vscode-font-family, sans-serif); }
+    .s { fill: var(--vscode-descriptionForeground, #999); font: 12px var(--vscode-font-family, sans-serif); }
+    .warn { fill: var(--vscode-editorWarning-foreground, #c80); }
+    .err { fill: var(--vscode-errorForeground, #f48771); }
+  </style>
+  <rect class="bg" width="400" height="240"/>
+  <rect class="bar" width="44" height="240"/>
+  <path class="icon" d="M16 14h12M22 14v4M17 18h10l-2 12h-6z M20 30h4v4h-4z"/>
+  <circle class="badge" cx="32" cy="32" r="8"/><text class="bt" x="29" y="36">2</text>
+  <rect class="side" x="44" width="356" height="240"/>
+  <text class="h" x="60" y="26">LOOPS</text>
+  <text class="t" x="68" y="50">nightly-tests</text><text class="s" x="170" y="50">next 02:00 · ✓ 8h · $0.42/wk</text>
+  <text class="t" x="68" y="74">deps-review</text><text class="s" x="170" y="74">next Mon 09:00 · ⚑ 2d</text>
+  <text class="h" x="60" y="112">RECENT RUNS</text>
+  <text class="t" x="60" y="136">Needs review</text><text class="s" x="150" y="136">2</text>
+  <rect class="warn" x="72" y="148" width="10" height="10" rx="2"/>
+  <text class="t" x="90" y="158">nightly-tests</text><text class="s" x="190" y="158">2 files to review · 02:03</text>
+  <rect class="err" x="72" y="172" width="10" height="10" rx="2"/>
+  <text class="t" x="90" y="182">deps-review</text><text class="s" x="190" y="182">held for review · Mon</text>
+  <text class="t" x="60" y="214">Yesterday</text><text class="s" x="150" y="214">3</text>
+</svg>

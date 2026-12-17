@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/nujtech-oss/lamplighter/discussions
+    about: Ask how to set up a loop or suggest a feature
+  - name: Report a security problem
+    url: https://github.com/nujtech-oss/lamplighter/security/advisories/new
+    about: Please report security problems privately, not as an issue

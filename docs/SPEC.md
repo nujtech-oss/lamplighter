@@ -1,0 +1,112 @@
+# Lamplighter v0.1 spec
+
+Lamplighter is a control panel for scheduled, unattended AI agent runs across tools. It does not try to be a live-session dashboard or a log indexer (AgentsView, Agent Cockpit and others already do that). It owns: when a loop fires, what it may spend, what it may change and push, and a log of those runs.
+
+Research and the product decision: "Nujtech next dev tool: AI loop scheduler and developer pain points" (Dec 7, 2026).
+
+## 1. Loop file format v1
+
+One file per loop: `.lamplighter/<name>.loop.md`. YAML frontmatter, then the prompt as the Markdown body.
+
+| Key | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `version` | `1` | `1` | Anything else is rejected |
+| `name` | string | file name | Lowercase letters, digits, dashes; max 63 |
+| `description` | string | `""` | |
+| `schedule` | cron or `manual` | `manual` | Five-field cron, local time, vixie semantics, Sunday 0 or 7, no names |
+| `endDate` | `YYYY-MM-DD` | none | Last day the loop may run |
+| `agent` | `claude-code` \| `codex` \| `copilot` \| `cursor` | `claude-code` | |
+| `model` | string | CLI default | Passed through as `--model` |
+| `permissions` | `read-only` \| `edit` \| `full` | `edit` | What the agent may do alone. Claude: `--disallowedTools Edit,Write` / `--permission-mode acceptEdits` / `--dangerously-skip-permissions`. Codex: `--sandbox read-only` / `workspace-write` / bypass. Copilot: `--allow-tool` / `--allow-all-tools`. Cursor: `--force` |
+| `allowCommands` | list of strings | none | Shell commands allowed without asking, by prefix (Claude `Bash(cmd:*)`, Copilot `shell(cmd)`) |
+| `billing` | `subscription` \| `api-key` | `subscription` | Reserved, no effect yet: the agent CLI uses whichever account it is signed in with (LL-12b) |
+| `compaction` | `early` \| `default` \| `late` \| `off` | `default` | Mapped per CLI; unsupported levels are reported |
+| `baseBranch` | string | `main` | |
+| `branch` | template | `agent/{loop}/{date}-{id}` | Placeholders `{loop} {date} {time} {id} {agent} {ticket}`; must include `{id}` or `{time}` |
+| `worktree.enabled` | bool | `true` | |
+| `worktree.baseDir` | path | `.lamplighter/worktrees` | |
+| `worktree.cleanupAfterDays` | number | `14` | Reserved, no effect yet (LL-15) |
+| `worktree.cleanupOnMerge` | bool | `true` | Reserved, no effect yet (LL-15) |
+| `git.commit` | bool | `true` | Lamplighter commits inside the worktree |
+| `git.push` | bool | `false` | Needs `commit` |
+| `git.openPr` | bool | `false` | Needs `push` |
+| `git.protectedBranches` | globs | `main`, `master`, `release/*` | `*` within a segment, `**` across |
+| `budget.maxRunsPerDay` | number | `24` | Skipped runs do not count |
+| `budget.maxUsdPerWeek` | number | `0` (off) | Rolling 7 days, from run records |
+| `budget.maxTokensPerRun` | number | `0` (off) | Enforced by the runner where the CLI streams usage |
+| `budget.skipPeakHours` | bool | `false` | Anthropic: weekdays 05:00 to 11:00 Pacific |
+| `guards.secretScan` | bool | `true` | |
+| `guards.packageCheck` | bool | `true` | npm and PyPI in v0.1 |
+| `guards.conflictCheck` | bool | `true` | Dry-run merge into `baseBranch` |
+| `guards.conflictCheckAgainst` | branches | `[]` | v0.2 fills this with open PR branches automatically |
+| `instructions` | path | `.lamplighter/instructions.md` | Project instructions every run must follow |
+| `enabled` | bool | `true` | |
+
+Rules: unknown keys are warnings and ignored; all errors are reported at once; `serializeLoop` round-trips.
+
+## 2. Run lifecycle
+
+```
+fire (OS scheduler or Run now)
+  -> preRunChecks: paused, ended, runs today, weekly spend, peak hours, overlapping run   [block = record "skipped"]
+  -> baseMoved: fetch base, warn if local base is behind
+  -> addWorktree(branch from template, from origin/base)
+  -> composePrompt(instructions + "do not run git" + loop prompt); record instructions hash
+  -> buildInvocation -> execFile agent CLI in the worktree (no shell), with timeout
+  -> parse result (Claude: is_error / api_error, never subtype alone) -> tokens, cost
+  -> runDiff -> scanDiffForSecrets, checkPackages
+  -> commit (if allowed) -> conflictCheck against base (+ conflictCheckAgainst)
+  -> any block: status "held", keep branch local, offer "fix conflict" follow-up run
+  -> else push / open PR if allowed -> status "succeeded"
+  -> append RunRecord (scrubbed)
+```
+
+## 3. Inventory sources
+
+| Source | Where | Lamplighter can |
+| --- | --- | --- |
+| Lamplighter | `.lamplighter/*.loop.md` | Run, edit, pause |
+| VS Code automations | `**/*.automation.md` (exported) | List, import (LL-14) |
+| Claude Desktop local tasks | `~/.claude/scheduled-tasks/<name>/SKILL.md` (or `$CLAUDE_CONFIG_DIR`) | List, edit the prompt. Schedule lives inside Desktop |
+| Claude Code session tasks | `.claude/scheduled_tasks.json` | List |
+| claude-code-scheduler | `.claude/schedules.json`, `~/.claude/schedules.json` | List, import (LL-14) |
+| Cloud (Claude, Cursor, Copilot) | none locally | Links added by hand (v0.2) |
+
+The JSON formats are not documented by their owners, so readers are tolerant and flag files they cannot read.
+
+## 4. Task list
+
+Done in this scaffold:
+
+- [x] LL-01 Repo skeleton: TypeScript, esbuild, vitest, CI on Linux, macOS, Windows, Apache-2.0
+- [x] LL-02 Loop file parser, validator and serializer
+- [x] LL-03 Cron parser, next runs, plain-English labels
+- [x] LL-04 Branch templates, git ref validation, protected-branch globs
+- [x] LL-05 Pre-run guards: runs per day, weekly spend, peak hours, overlap, end date
+- [x] LL-06 Output guards: secret scan, hidden Unicode in rules files, new-package check
+- [x] LL-07 Git helpers: worktrees, run diff, base-moved check, merge-tree conflict check
+- [x] LL-08 Agent invocations and compaction mapping; Claude result parser
+- [x] LL-09 Inventory of all local sources
+- [x] LL-10 Run log (JSONL, scrubbed)
+- [x] LL-11 Views: Loops, Recent runs, CodeLens, New loop, Next 5 runs
+
+Next, in order:
+
+- [x] LL-12 Runner: `lamp run <loop>` CLI using the lifecycle above, with a 60-minute timeout
+- [ ] LL-12b Token cap mid-run where the CLI streams usage; API key from the OS keychain for `billing: api-key`
+- [x] LL-13 OS scheduler: one per-minute job (launchd, systemd user timer, Task Scheduler) runs `lamp tick`, which fires due loops from registered repos; one catch-up for the latest missed fire within 7 days
+- [ ] LL-14 Import and export: VS Code `.automation.md` both ways; claude-code-scheduler import; Claude Desktop prompt edit
+- [ ] LL-15 Worktree view: every Lamplighter worktree with loop, branch, last run, size; cleanup on age and on merge
+- [x] LL-16 Commit, push, open PR (GitHub via `gh` if present, else push only) gated by `gitActionAllowed`
+- [x] LL-17 "Fix conflict" follow-up run seeded with the conflicted files
+- [x] LL-21 Loop editor: `*.loop.md` opens as a form (custom text editor); edits keep comments and key order
+- [x] LL-22 Loop actions: Run now, Pause, Resume, Duplicate, Delete (to trash) from the sidebar, editor and form
+- [x] LL-23 Run details panel: reason, agent summary, error output, changed files with diffs, push, mark reviewed, discard, run again, fix conflicts
+- [x] LL-24 Preflight: not a git repo, base branch, remote, agent CLI found (PATH plus usual install folders, `LAMPLIGHTER_<CMD>_PATH`), gh for PRs, git version, instructions file, scheduler on and repo registered
+- [x] LL-25 Scheduler on and off from the status bar; stable CLI copy in `~/.lamplighter/bin`; PATH and Electron-as-Node handled in launchd, systemd and Task Scheduler
+- [x] LL-26 New loop from templates; picks the git repo inside a multi-repo folder
+- [ ] LL-18 Morning digest notification and status bar count of held and failed runs
+- [ ] LL-19 Adapter contract tests pinned to tested CLI versions (Claude Code, Codex, Copilot CLI, Cursor CLI)
+- [ ] LL-20 Marketplace and Open VSX listing (icon, screenshots, README), owner approval before publish
+
+v0.2: conflict check against open PR branches, project instructions written out to CLAUDE.md, AGENTS.md and `.cursor/rules`, cloud task links, Agent Host Protocol runner.

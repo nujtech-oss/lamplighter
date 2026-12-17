@@ -1,0 +1,41 @@
+# Changelog
+
+## 0.1.0 - 2026-12-17
+
+- Loop editor: loop files open as a form inside the editor, with schedule picker, agent, permissions, git and limits. Text view one click away; comments are kept.
+- Pause, Resume, Duplicate and Delete loops from the sidebar, the form and the Command Palette.
+- Loop files open in the form wherever they are opened from (Explorer, search, a breadcrumb, another tool), not only from the sidebar. Choose text once and it stays text; setting `lamplighter.openLoopsIn` makes text the default.
+- Archive a loop to stop it for good without deleting it: it moves to `.lamplighter/archive/`, shows under Archived in the Loops view, and Restore brings it back paused.
+- Archive runs: hide one run, or every finished run, from Recent runs. Runs that still need review stay. The run log keeps them; Show archived runs lists them again.
+- Run worktrees inside the repo are listed in the repo's own `.git/info/exclude`, so they no longer show up as untracked files in Source Control.
+- Loops in git repos inside the open folder (for example a folder of projects) now show in the Loops view, labelled with their repo.
+- Safety checks on every run page: limits, secret scan, package check and conflict check, each shown as passed, warning, blocked, off, no changes or not reached. Passes are shown too.
+- Loop rows show the next run, the last result and what the loop spent in the last 7 days. A loop that can't run says why, and its Run now button is hidden.
+- Recent runs is an inbox: runs that need you (held, changes to review, or a failure you have not opened) come first, the rest are grouped by day, and the count shows as a badge on the Lamplighter icon.
+- Notifications when a background run fails, is held or has changes to review, with View run. Runs that finished while the editor was closed are summed up in one notification. Setting `lamplighter.notifications`.
+- First-run traps caught: template text left in the task or description is flagged, the text view's CodeLens shows why a loop can't run, and a loop outside any git repo gets a one-click Move into a repo.
+- The loop form shows the essentials (task, schedule, agent, safety and limits, what happens after a run) and folds the rest under Advanced. A title-bar button switches between the form and the text.
+- Get started walkthrough: check setup (agent CLIs, git, GitHub CLI, scheduler), create a loop, run it, review and schedule. New command Lamplighter: Check setup.
+- Marketplace listing: new description, README with a "How it differs" table and current screenshots; build steps moved to CONTRIBUTING.md.
+- Run details: why a run failed, the agent's summary, changed files with side-by-side diffs, and Push, Mark reviewed, Discard, Run again and Fix conflicts.
+- Checks before every run with the fix spelled out: not a git repo, missing base branch, no remote, agent CLI not found, GitHub CLI missing, scheduler off.
+- Agent permissions per loop: read only, edit files (plus allowed commands), or full access.
+- Finds Claude Code, Codex, Copilot and Cursor CLIs in their usual install folders, not only on PATH.
+- Scheduler on and off from the status bar, with the next run shown; keeps working after extension updates.
+- New loop starts from ready-made templates and finds the git repo inside a folder of repos.
+- Runs that changed nothing, failed or not, leave no branch or worktree behind.
+- Codex, Copilot CLI and Cursor CLI support is early. They do not report their cost, so the weekly spend limit works with Claude Code only; the runs-per-day limit works with all.
+
+- CI: a secret scan (pinned gitleaks) and a leak scan (`tools/oss_leak_scan.py`) run on every pull request, so nothing internal enters the history before the repository is public. Known test fixtures are listed in `.gitleaksignore`.
+- `CLAUDE.md` is no longer tracked (it stays on disk, ignored): agent context is not published with the source.
+- Loop file format v1 (`.lamplighter/<name>.loop.md`) with safe defaults and full validation.
+- Five-field cron with next-run preview and plain-English labels.
+- Inventory of loops from Lamplighter, VS Code automations, Claude Desktop, Claude Code and claude-code-scheduler.
+- Run controls: compaction level, tracked worktrees, project instructions, git permissions, branch name templates.
+- Guards: daily run limit, weekly spend cap, provider peak hours, secret scan, hidden-Unicode check on rules files, new-package check, dry-run merge conflict check.
+- Run log (JSON Lines, secrets scrubbed) and the Loops and Recent runs views.
+- `lamp` CLI: `register`, `list`, `next`, `run`, `fix`, `runs`, `tick`, `install`, `uninstall`.
+- Runner: fresh worktree from the latest base, project instructions in every prompt, agent run with timeout, output guards, commit by Lamplighter, conflict dry-run, push and PR only when allowed. Held runs keep work local.
+- `lamp fix <run>`: follow-up run that resolves the files a held run reported as conflicting.
+- Scheduler: one per-minute OS job on macOS, Linux and Windows with a 7-day single catch-up.
+- Run now in the Loops view, sharing the CLI's code path.

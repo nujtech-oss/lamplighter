@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 240" role="img" aria-label="Ready-made loops to start from: fix failing tests every night, review dependency updates weekly, morning review of yesterday's commits">
+  <style>
+    .bg { fill: var(--vscode-editor-background, #1e1e1e); }
+    .card { fill: var(--vscode-sideBar-background, #252526); stroke: var(--vscode-panel-border, #8884); }
+    .pick { fill: var(--vscode-list-activeSelectionBackground, #04395e); stroke: var(--vscode-focusBorder, #007fd4); }
+    .t { fill: var(--vscode-foreground, #ccc); font: 600 13px var(--vscode-font-family, sans-serif); }
+    .s { fill: var(--vscode-descriptionForeground, #999); font: 12px var(--vscode-font-family, sans-serif); }
+    .h { fill: var(--vscode-foreground, #ccc); font: 600 14px var(--vscode-font-family, sans-serif); }
+  </style>
+  <rect class="bg" width="400" height="240"/>
+  <text class="h" x="40" y="40">New Lamplighter loop</text>
+  <rect class="pick" x="40" y="56" width="320" height="50" rx="6"/>
+  <text class="t" x="56" y="78">Fix failing tests every night</text>
+  <text class="s" x="56" y="96">Weekdays at 02:00 · fixes what fails · review branch</text>
+  <rect class="card" x="40" y="114" width="320" height="50" rx="6"/>
+  <text class="t" x="56" y="136">Review dependency updates weekly</text>
+  <text class="s" x="56" y="154">Mondays at 07:00 · explains each change</text>
+  <rect class="card" x="40" y="172" width="320" height="50" rx="6"/>
+  <text class="t" x="56" y="194">Morning review of yesterday&#8217;s commits</text>
+  <text class="s" x="56" y="212">Weekdays at 08:00 · read only, changes no code</text>
+</svg>

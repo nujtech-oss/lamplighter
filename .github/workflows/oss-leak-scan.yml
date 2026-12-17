@@ -1,0 +1,57 @@
+# OSS leak scan: keeps internal detail that is not a secret out of the history
+# (tracker keys, internal hostnames and resource names, staff addresses, agent
+# context files, non-noreply commit identities). Everything in a commit is
+# published when the repository goes public, including what a later commit
+# deleted, so the scan runs on the commits each pull request adds.
+#
+# tools/oss_leak_scan.py is an identical copy of the organisation's scanner
+# (shapes only, no internal names). On a pull request the copy from the BASE
+# branch runs, so a pull request cannot weaken the scan that judges it; the
+# pull request's own copy is used only when the base has none.
+name: OSS leak scan
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: oss-leak-scan-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  scan:
+    # The job name is the required check; do not rename it.
+    name: OSS leak scan
+    # Self-hosted while the repository is private in its incubating
+    # organisation; GitHub-hosted once it is public.
+    runs-on: ${{ github.repository_owner == 'nujtech' && 'gke-light' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - name: Scan the new commits
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          scanner="$RUNNER_TEMP/oss_leak_scan.py"
+          case "$EVENT" in
+            pull_request)
+              range="$PR_BASE..$PR_HEAD"
+              git show "$PR_BASE:tools/oss_leak_scan.py" > "$scanner" 2>/dev/null || cp tools/oss_leak_scan.py "$scanner" ;;
+            push)
+              # A push to main scans what it added. A first push (no "before")
+              # scans nothing new: the publishing gate scans the full history.
+              case "$BEFORE" in ""|0000000000000000000000000000000000000000) range="HEAD..HEAD" ;; *) range="$BEFORE..HEAD" ;; esac
+              cp tools/oss_leak_scan.py "$scanner" ;;
+            *)
+              range="HEAD~1..HEAD"
+              cp tools/oss_leak_scan.py "$scanner" ;;
+          esac
+          python3 -I "$scanner" --repo . --rev-range "$range" --github

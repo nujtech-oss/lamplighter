@@ -1,0 +1,11 @@
+name: Feature or new agent
+description: Suggest a feature or support for another AI tool
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes: { label: The problem you want solved }
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes: { label: What you would like Lamplighter to do }

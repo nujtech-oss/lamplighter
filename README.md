@@ -1,0 +1,119 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/nujtech-oss/lamplighter/main/images/lamplighter-logo-dark.png">
+  <img alt="Lamplighter" src="https://raw.githubusercontent.com/nujtech-oss/lamplighter/main/images/lamplighter-logo.png" width="600">
+</picture>
+
+# Lamplighter
+
+Run AI coding agents on a schedule on your own machine, with spend limits and safety checks before anything is pushed. Works with Claude Code, with early support for Codex, Copilot CLI and Cursor CLI, in VS Code and its forks. Free and open source.
+
+![Create a loop, run it, and review the result with every safety check shown](images/screens/hero.gif)
+
+## Why Lamplighter
+
+- **Safe to leave running.** Every change an agent makes goes through a secret scan, a check that new packages really exist, and a merge-conflict dry run before anything is committed or pushed. A run that fails a check is held for you, not pushed.
+- **Any agent you already use.** Claude Code, Codex, Copilot CLI or Cursor CLI, with your own accounts. Switch a loop to another agent with one setting. Claude Code is the tested one; the other three are early, so please report what breaks.
+- **Spend you decide.** Each loop has its own runs-per-day and dollars-per-week limit, and can skip the provider's busy hours. The dollar limit needs the cost the agent reports, which today means Claude Code; the runs-per-day limit works with every agent.
+- **Review in the morning, inside VS Code.** Runs that need you collect in an inbox with a count on the Lamplighter icon. Open one to see the agent's summary, each check's result and a diff for every file, then push, keep or discard.
+- **Your machine, your repo.** Each run works in its own copy of the repo (a git worktree), so your files are never touched. Loops are Markdown files you can review and commit.
+
+## How it differs
+
+|  | Lamplighter | A vendor's own scheduled agent |
+|---|---|---|
+| Agents | Claude Code; early support for Codex, Copilot CLI and Cursor CLI | That vendor's agent only |
+| Where it runs | Your machine, a fresh worktree per run | Often the vendor's cloud |
+| Spend control | Runs per day, per loop; dollars per week with Claude Code | Plan or account limits |
+| Before anything is pushed | Secret scan, package check, merge-conflict dry run | Varies by vendor |
+| Review | An inbox in VS Code: diff, push, keep or discard | The vendor's app or web page |
+| Price | Free, Apache-2.0 | Part of the vendor's plan |
+
+## Getting started
+
+Open **Get started with Lamplighter** from the Welcome page, or the **Get started** link in the Lamplighter sidebar. It walks through four steps:
+
+1. **Check your setup.** Lamplighter finds the agent CLIs you have installed and tells you what is missing. One agent is enough.
+2. **Create a loop** from a ready-made one, such as "Fix failing tests every night". Set when it runs and what the agent may do in the form.
+3. **Run it now** to try it. Lamplighter checks first and tells you exactly what to fix if something is missing.
+4. **Review the result, then turn the scheduler on.** Loops then run on time even with the editor closed, as long as the computer is awake.
+
+## The sidebar
+
+![Loops with their next run, last result and spend; runs that need review at the top](images/screens/sidebar.png)
+
+- **Loops** shows each loop's next run, last result and what it spent this week. A loop that can't run says why, in red.
+- **Recent runs** puts runs that need you first: held by a check, changes to review, or a failure you have not opened. The count shows on the Lamplighter icon, and you get a notification when a background run needs you.
+- **Archive** a loop to stop it without deleting it, and archive finished runs to keep the list short. Nothing is lost: archived loops can be restored, and the run log keeps every run.
+
+## The loop form
+
+![The loop form: task, schedule, agent, safety and limits](images/screens/loop-editor.png)
+
+The task, schedule, agent, safety checks and limits are on one page. Branches, the worktree, busy hours and compaction are under **Advanced**. Changes save to the loop file as you go; **Open as text** in the title bar shows the file itself.
+
+## Run details
+
+![A run with its summary, every safety check and the changed files](images/screens/run-details.png)
+
+Each run shows what the agent did and why, every safety check with its result (passes included), the files it changed with a side-by-side diff, and what it cost.
+
+## A loop file
+
+Every loop is a plain Markdown file in `.lamplighter/`, so it can be reviewed and committed like code.
+
+```markdown
+---
+version: 1
+name: nightly-tests
+schedule: "0 2 * * *"        # five-field cron, local time, or "manual"
+agent: claude-code           # claude-code | codex | copilot | cursor
+compaction: early            # early | default | late | off
+branch: "agent/{loop}/{date}-{id}"
+git: { commit: true, push: false, openPr: false }
+budget: { maxRunsPerDay: 1, maxUsdPerWeek: 3, skipPeakHours: true }
+guards: { secretScan: true, packageCheck: true, conflictCheck: true }
+instructions: .lamplighter/instructions.md
+---
+
+Run the test suite and fix what fails. Finish with a short summary.
+```
+
+Every field except `name` and the task has a safe default: worktree on, commit only, nothing pushed, `main`, `master` and `release/*` protected. The full format is in [docs/SPEC.md](https://github.com/nujtech-oss/lamplighter/blob/main/docs/SPEC.md).
+
+## Command line
+
+```bash
+lamp register              # let the scheduler run this repo's loops
+lamp install               # one per-minute OS job: launchd, systemd or Task Scheduler
+lamp run nightly-tests     # run a loop now, with every check
+lamp runs                  # recent runs, status and cost
+lamp fix <run-id>          # follow-up run that resolves a held run's conflicts
+lamp list                  # every scheduled agent task Lamplighter can find
+```
+
+Lamplighter also lists the scheduled tasks you already have elsewhere (Claude Desktop local tasks, Claude Code session tasks, claude-code-scheduler files and exported VS Code automations), so they are all in one place.
+
+## Privacy and costs
+
+Lamplighter sends no telemetry. Loops, run logs and settings stay on your machine (`~/.lamplighter`), and secrets are scrubbed from the run log. Loops run with your own agent accounts, so their usage and costs are yours; set the limits in each loop to cap them.
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](https://github.com/nujtech-oss/lamplighter/blob/main/CONTRIBUTING.md) to build and test it.
+
+## License
+
+Apache-2.0. Copyright 2026 Nujtech.
+
+---
+
+<p align="center">
+  <sub>Powered by</sub><br>
+  <a href="https://nujtech.com">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/nujtech-oss/lamplighter/main/images/nujtech-logo-white-400w.png">
+      <img src="https://raw.githubusercontent.com/nujtech-oss/lamplighter/main/images/nujtech-logo-color-400w.png" alt="Nujtech" height="28">
+    </picture>
+  </a><br>
+  <sub>Made and maintained by Nujtech. Free under the Apache-2.0 license.</sub>
+</p>

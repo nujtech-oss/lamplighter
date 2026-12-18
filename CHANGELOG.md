@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1 - 2026-12-18
+
+- Marketplace and Open VSX pages: the Lamplighter and Nujtech logos now show as images. The stores printed the README's dark-mode `<picture>` markup as text; the packaged README now carries plain images, and GitHub keeps the dark-mode logos.
+- Build tooling: `minimatch` (used only by the packaging tool, not shipped in the extension) moved to 11.0.18 for two moderate advisories.
+
 ## 0.1.0 - 2026-12-17
 
 - Loop editor: loop files open as a form inside the editor, with schedule picker, agent, permissions, git and limits. Text view one click away; comments are kept.

@@ -2,7 +2,7 @@
   "name": "lamplighter",
   "displayName": "Lamplighter",
   "description": "Run AI coding agents on a schedule on your own machine, with spend limits and safety checks before anything is pushed. Works with Claude Code; early support for Codex, Copilot CLI and Cursor CLI.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "publisher": "nujtech",
   "author": {
@@ -553,7 +553,8 @@
     "watch": "tsc -p . --watch",
     "typecheck": "tsc -p . --noEmit",
     "test": "vitest run",
-    "package": "vsce package --no-dependencies",
+    "store-readme": "node tools/store-readme.mjs",
+    "package": "node tools/store-readme.mjs && vsce package --no-dependencies --readme-path .store/README.md",
     "vscode:prepublish": "npm run build -- --minify"
   },
   "dependencies": {
@@ -587,5 +588,8 @@
   },
   "extensionKind": [
     "workspace"
-  ]
+  ],
+  "overrides": {
+    "minimatch": "^11.0.18"
+  }
 }

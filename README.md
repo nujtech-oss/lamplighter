@@ -1,7 +1,9 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/nujtech-oss/lamplighter/main/images/lamplighter-logo-dark.png">
-  <img alt="Lamplighter" src="https://raw.githubusercontent.com/nujtech-oss/lamplighter/main/images/lamplighter-logo.png" width="600">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/nujtech-oss/lamplighter/main/images/lamplighter-logo-dark.png">
+    <img alt="Lamplighter" src="https://raw.githubusercontent.com/nujtech-oss/lamplighter/main/images/lamplighter-logo.png" width="600">
+  </picture>
+</p>
 
 # Lamplighter
 

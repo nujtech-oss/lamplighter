@@ -23,7 +23,7 @@ jobs:
       - name: Tag must match package.json version
         run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
       - name: Package
-        run: npx vsce package --no-dependencies -o lamplighter.vsix
+        run: node tools/store-readme.mjs && npx vsce package --no-dependencies --readme-path .store/README.md -o lamplighter.vsix
       - name: Publish to VS Code Marketplace (trusted publishing, no token)
         run: npx vsce publish --oidc --packagePath lamplighter.vsix --skip-duplicate
       - name: Publish to Open VSX

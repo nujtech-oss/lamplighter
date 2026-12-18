@@ -18,7 +18,7 @@ jobs:
       - run: npm test
       - name: Package
         if: matrix.os == 'ubuntu-latest'
-        run: npm run build && npx vsce package --no-dependencies -o lamplighter.vsix
+        run: npm run build && node tools/store-readme.mjs && npx vsce package --no-dependencies --readme-path .store/README.md -o lamplighter.vsix
       - uses: actions/upload-artifact@v4
         if: matrix.os == 'ubuntu-latest'
         with: { name: vsix, path: lamplighter.vsix }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2 - 2026-12-18
+
+- README: install steps for VS Code and for Cursor, VSCodium and Windsurf (Open VSX), requirements, a settings table, and quick links and badges under the logo.
+
 ## 0.1.1 - 2026-12-18
 
 - Marketplace and Open VSX pages: the Lamplighter and Nujtech logos now show as images. The stores printed the README's dark-mode `<picture>` markup as text; the packaged README now carries plain images, and GitHub keeps the dark-mode logos.

@@ -5,9 +5,22 @@
   </picture>
 </p>
 
-# Lamplighter
+<p align="center"><b>Run AI coding agents on a schedule on your own machine.</b><br>Spend limits and safety checks before anything is pushed. Review every run in VS Code.</p>
 
-Run AI coding agents on a schedule on your own machine, with spend limits and safety checks before anything is pushed. Works with Claude Code, with early support for Codex, Copilot CLI and Cursor CLI, in VS Code and its forks. Free and open source.
+<p align="center">
+  <a href="https://open-vsx.org/extension/nujtech/lamplighter"><img src="https://img.shields.io/open-vsx/v/nujtech/lamplighter?label=Open%20VSX&color=232745" alt="Open VSX version"></a>
+  <a href="https://github.com/nujtech-oss/lamplighter/stargazers"><img src="https://img.shields.io/github/stars/nujtech-oss/lamplighter?style=flat&color=e0a458" alt="GitHub stars"></a>
+  <a href="https://github.com/nujtech-oss/lamplighter/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-c5c8cc" alt="Apache-2.0 license"></a>
+</p>
+
+<p align="center">
+  <a href="https://marketplace.visualstudio.com/items?itemName=nujtech.lamplighter"><b>Install for VS Code</b></a> ·
+  <a href="https://open-vsx.org/extension/nujtech/lamplighter"><b>Install for Cursor / VSCodium</b></a> ·
+  <a href="#getting-started">Get started</a> ·
+  <a href="https://github.com/nujtech-oss/lamplighter/blob/main/CONTRIBUTING.md">Contribute</a>
+</p>
+
+Lamplighter works with Claude Code, with early support for Codex, Copilot CLI and Cursor CLI, in VS Code and its forks. Free and open source.
 
 ![Create a loop, run it, and review the result with every safety check shown](images/screens/hero.gif)
 
@@ -29,6 +42,28 @@ Run AI coding agents on a schedule on your own machine, with spend limits and sa
 | Before anything is pushed | Secret scan, package check, merge-conflict dry run | Varies by vendor |
 | Review | An inbox in VS Code: diff, push, keep or discard | The vendor's app or web page |
 | Price | Free, Apache-2.0 | Part of the vendor's plan |
+
+## Install
+
+**VS Code:** open Extensions (`Ctrl+Shift+X` / `⌘⇧X`), search **Lamplighter** and click **Install**.
+
+**Cursor, VSCodium, Windsurf:** search the same name. These editors install from [Open VSX](https://open-vsx.org/extension/nujtech/lamplighter).
+
+**From the command line:**
+
+```bash
+code --install-extension nujtech.lamplighter
+```
+
+### Requirements
+
+- **One agent CLI, installed and signed in:** [Claude Code](https://code.claude.com/docs), or (early support) Codex, Copilot CLI or Cursor CLI. Loops run with your own account.
+- **git**, and a repo for the loop to work in.
+- **GitHub CLI (`gh`)**, only for loops that open pull requests.
+- **macOS, Linux or Windows.** The scheduler is one per-minute job: launchd, systemd or Task Scheduler.
+- Scheduled runs need the computer awake. If it slept through a run, the loop runs once when it wakes (runs missed more than 7 days ago are skipped).
+
+**Check setup** in the walkthrough tells you which of these are missing.
 
 ## Getting started
 
@@ -95,13 +130,25 @@ lamp list                  # every scheduled agent task Lamplighter can find
 
 Lamplighter also lists the scheduled tasks you already have elsewhere (Claude Desktop local tasks, Claude Code session tasks, claude-code-scheduler files and exported VS Code automations), so they are all in one place.
 
+## Settings
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `lamplighter.openLoopsIn` | `form` | Open loop files in the form or as text. |
+| `lamplighter.notifications` | `needsReview` | `needsReview`: notify when a background run fails, is held or has changes to review. `all`: every finished run. `off`: none. |
+| `lamplighter.scanClaudeDesktop` | on | List Claude Desktop local scheduled tasks. |
+| `lamplighter.scanClaudeCode` | on | List Claude Code session tasks and claude-code-scheduler files. |
+| `lamplighter.scanVSCodeAutomations` | on | List exported VS Code automations. |
+
 ## Privacy and costs
 
 Lamplighter sends no telemetry. Loops, run logs and settings stay on your machine (`~/.lamplighter`), and secrets are scrubbed from the run log. Loops run with your own agent accounts, so their usage and costs are yours; set the limits in each loop to cap them.
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](https://github.com/nujtech-oss/lamplighter/blob/main/CONTRIBUTING.md) to build and test it.
+Found a bug or have an idea? [Open an issue](https://github.com/nujtech-oss/lamplighter/issues/new/choose). Pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) to build and test it.
+
+**If Lamplighter saves you a morning, please ⭐ star the repo.** It helps other developers find it.
 
 ## License
 
@@ -110,12 +157,11 @@ Apache-2.0. Copyright 2026 Nujtech.
 ---
 
 <p align="center">
-  <sub>Powered by</sub><br>
-  <a href="https://nujtech.com">
+  <a href="https://github.com/nujtech-oss">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/nujtech-oss/lamplighter/main/images/nujtech-logo-white-400w.png">
       <img src="https://raw.githubusercontent.com/nujtech-oss/lamplighter/main/images/nujtech-logo-color-400w.png" alt="Nujtech" height="28">
     </picture>
   </a><br>
-  <sub>Made and maintained by Nujtech. Free under the Apache-2.0 license.</sub>
+  <sub>Made and maintained by Nujtech. Free and open source under the Apache-2.0 license.</sub>
 </p>

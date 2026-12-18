@@ -14,6 +14,14 @@ if (/<\/?(picture|source)\b/i.test(store)) {
   process.exit(1);
 }
 
+// vsce rewrites relative Markdown links, but not href or src inside HTML tags,
+// and a relative one is a dead link on the store page.
+const relative = [...store.matchAll(/\b(?:href|src|srcset)="(?!https?:\/\/|#|mailto:)([^"]+)"/g)].map((m) => m[1]);
+if (relative.length) {
+  console.error(`store-readme: HTML links must be absolute for the store page: ${relative.join(", ")}`);
+  process.exit(1);
+}
+
 mkdirSync(".store", { recursive: true });
 writeFileSync(".store/README.md", store);
 console.log("store-readme: wrote .store/README.md");

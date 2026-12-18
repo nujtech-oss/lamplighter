@@ -16,3 +16,6 @@ SECURITY.md
 CONTRIBUTING.md
 CODE_OF_CONDUCT.md
 images/screens/**
+.store/**
+# Packaged from .store/README.md instead (tools/store-readme.mjs).
+README.md

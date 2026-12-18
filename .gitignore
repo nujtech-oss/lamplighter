@@ -7,3 +7,6 @@ out/
 CLAUDE.md
 AGENTS.md
 .claude/
+
+# Store copy of the README, made at package time (tools/store-readme.mjs).
+.store/

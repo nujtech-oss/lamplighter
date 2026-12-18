@@ -2,7 +2,7 @@
   "name": "lamplighter",
   "displayName": "Lamplighter",
   "description": "Run AI coding agents on a schedule on your own machine, with spend limits and safety checks before anything is pushed. Works with Claude Code; early support for Codex, Copilot CLI and Cursor CLI.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "publisher": "nujtech",
   "author": {

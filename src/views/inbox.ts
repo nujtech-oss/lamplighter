@@ -10,6 +10,8 @@ import type { RunRecord } from "../core/types";
 export function needsReview(r: RunRecord, archived: ReadonlySet<string>, seen: ReadonlySet<string>): boolean {
   if (archived.has(r.id) || r.resolution) return false;
   if (r.status === "held") return true;
+  // Stopped part-way: what matters is whether unfinished work was kept, not whether the page was opened.
+  if (r.stopped) return !!r.worktree;
   if (r.status === "succeeded") return (r.filesChanged ?? 0) > 0;
   if (r.status === "failed") return !seen.has(r.id);
   return false;
@@ -52,6 +54,7 @@ export function groupRuns(runs: RunRecord[], archived: ReadonlySet<string>, seen
 export function runNotice(r: RunRecord): string {
   const why = r.reason ? `: ${r.reason}` : "";
   if (r.status === "held") return `${r.loop} is held for review${why}`;
+  if (r.stopped) return `${r.loop} was stopped${why}`;
   if (r.status === "failed") return `${r.loop} failed${why}`;
   if (r.status === "succeeded" && (r.filesChanged ?? 0) > 0) return `${r.loop} finished with ${r.filesChanged} changed file${r.filesChanged === 1 ? "" : "s"} to review.`;
   if (r.status === "skipped") return `${r.loop} was skipped${why}`;

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0 - 2026-12-23
+
+- Live view: Run now opens the run's page, which shows each step as the agent takes it. When the run ends, the same page becomes the result, with the steps kept under "What the agent did". Setting `lamplighter.openLiveView` turns the automatic opening off.
+- Stop a run from its page, from Recent runs, with `lamp stop <run-id>`, or with Ctrl+C in a terminal. The agent and everything it started are ended. Unfinished work stays in the run's working copy, unchecked and uncommitted, until you keep or discard it.
+- Token limit per run (`budget.maxTokensPerRun`, "Tokens per run" in the form). Earlier versions accepted this setting but did nothing with it. Claude Code runs are now stopped soon after they pass the limit. Codex reports usage only when it finishes, so going over is noted after the run. Cached tokens are not counted.
+- Agents can no longer commit, push, merge, rebase, reset or switch branches themselves in Claude Code and Copilot CLI: those commands are denied, also with full access. Codex and Cursor have no such rule, so there Lamplighter checks after the run. If an agent pushed by itself, the run is held; if it only committed, the run page says so.
+- API keys: when a key such as `ANTHROPIC_API_KEY` is set, the run may be billed to it instead of your plan. The run page now says so, and "Use my plan only" (`billing: subscription`) hides the key from the agent. The default is now `auto`, which leaves the key alone. A loop file that already says `billing: subscription` now has the key hidden; before, that setting did nothing.
+- Fixed: a run cut off by a restart or crash stayed "running" and blocked its loop. It is now closed as failed.
+- Fixed: "Fix conflicts" now applies the held run's changes for the agent, so it no longer depends on the agent running git.
+- Contract tests check the command lines and output formats of Claude Code, Codex and Copilot CLI against recorded versions.
+
 ## 0.1.2 - 2026-12-18
 
 - README: install steps for VS Code and for Cursor, VSCodium and Windsurf (Open VSX), requirements, a settings table, and quick links and badges under the logo.

@@ -89,6 +89,14 @@ table.files td.act { width: 1%; white-space: nowrap; text-align: right; }
 .st-M { color: var(--vscode-gitDecoration-modifiedResourceForeground, #c80); }
 .st-D { color: var(--vscode-gitDecoration-deletedResourceForeground, #d33); }
 pre.out { white-space: pre-wrap; word-break: break-word; background: var(--vscode-textCodeBlock-background); padding: 10px 12px; border-radius: 4px; max-height: 320px; overflow: auto; margin: 0; }
+ol.live { list-style: none; margin: 0; padding: 0; max-height: 440px; overflow: auto; }
+ol.live:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
+ol.live li { display: grid; grid-template-columns: 16px 1fr; gap: 8px; padding: 4px 0; line-height: 1.45; word-break: break-word; }
+ol.live li .mark { text-align: center; color: var(--vscode-descriptionForeground); }
+ol.live li.do, ol.live li.raw { font-family: var(--vscode-editor-font-family); font-size: .95em; color: var(--vscode-descriptionForeground); }
+ol.live li.blocked, ol.live li.blocked .mark { color: var(--vscode-editorWarning-foreground); }
+ol.live li.done, ol.live li.done .mark { color: var(--vscode-testing-iconPassed, #3a3); font-weight: 600; }
+ol.live li.error, ol.live li.error .mark { color: var(--vscode-errorForeground); font-weight: 600; }
 .kv { display: grid; grid-template-columns: 160px 1fr; gap: 6px 16px; }
 .kv > div:nth-child(odd) { color: var(--vscode-descriptionForeground); }
 .summary { white-space: pre-wrap; line-height: 1.5; }

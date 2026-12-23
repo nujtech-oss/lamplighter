@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildInvocation, composePrompt, parseClaudeResult } from "../src/core/agents";
+import { buildInvocation, composePrompt, DENIED_GIT, parseClaudeResult } from "../src/core/agents";
 import { parseLoopFile } from "../src/core/loopFile";
 
 const loop = (extra: string) => parseLoopFile(`---\nname: l\n${extra}\n---\nfix the build\n`).loop!;
@@ -16,12 +16,12 @@ describe("invocations", () => {
   it("passes the prompt as one argument, never through a shell", () => {
     const inv = buildInvocation(loop("model: opus"), "a; rm -rf /");
     expect(inv.command).toBe("claude");
-    expect(inv.args).toEqual(["-p", "a; rm -rf /", "--output-format", "json", "--permission-mode", "acceptEdits", "--model", "opus"]);
+    expect(inv.args).toEqual(["-p", "a; rm -rf /", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--disallowedTools", DENIED_GIT.map((c) => `Bash(${c}:*)`).join(","), "--model", "opus"]);
   });
 
   it("maps permissions and allowed commands per agent", () => {
     const ro = buildInvocation(loop("permissions: read-only\nallowCommands: [git log]"), "x");
-    expect(ro.args).toEqual(expect.arrayContaining(["--disallowedTools", "Edit,Write,NotebookEdit", "--allowedTools", "Bash(git log:*)"]));
+    expect(ro.args).toEqual(expect.arrayContaining(["--disallowedTools", expect.stringMatching(/^Edit,Write,NotebookEdit,Bash\(git commit/), "--allowedTools", "Bash(git log:*)"]));
     const full = buildInvocation(loop("permissions: full"), "x");
     expect(full.args).toContain("--dangerously-skip-permissions");
     const codex = buildInvocation(loop("agent: codex"), "x");

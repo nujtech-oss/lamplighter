@@ -9,6 +9,7 @@ import { parseLoopFile } from "./loopFile";
 import { loopLocation } from "./loopPaths";
 import { PLACEHOLDER_DESCRIPTION, PLACEHOLDER_PROMPT } from "./templates";
 import type { LoopDefinition } from "./types";
+import { fmtTokens, SMALL_TOKEN_CAP } from "./usage";
 
 export type IssueLevel = "error" | "warn" | "info";
 
@@ -101,6 +102,10 @@ export async function preflight(loopFile: string, opts: PreflightOptions = {}): 
         ? { level: "error", message: "This loop pushes, but the repo has no remote called origin.", fix: "Add a remote (git remote add origin <url>) or turn off Push." }
         : { level: "info", message: "No remote: results stay on this machine, which is fine for trying things out." },
     );
+  }
+
+  if (loop.agent === "claude-code" && loop.budget.maxTokensPerRun > 0 && loop.budget.maxTokensPerRun < SMALL_TOKEN_CAP) {
+    issues.push({ level: "warn", message: `A limit of ${fmtTokens(loop.budget.maxTokensPerRun)} tokens will probably stop Claude Code before it gets anything done: it uses 25,000 to 40,000 just to start.`, fix: "Use 100,000 or more, or 0 for no limit." });
   }
 
   // The agent CLI itself.

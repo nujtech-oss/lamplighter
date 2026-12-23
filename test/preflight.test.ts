@@ -20,6 +20,14 @@ function repo(branch = "main"): string {
 }
 
 describe("preflight", () => {
+  it("warns when a token limit is too small for Claude Code to get going", async () => {
+    const f = path.join(repo(), ".lamplighter", "t.loop.md");
+    const caps = async (y: string) => (writeFileSync(f, LOOP(y)), (await preflight(f, { resolve: found })).issues.filter((i) => /tokens/.test(i.message)));
+    expect(await caps("budget: { maxTokensPerRun: 20000 }")).toHaveLength(1);
+    expect(await caps("budget: { maxTokensPerRun: 200000 }")).toHaveLength(0);
+    expect(await caps("agent: codex\nbudget: { maxTokensPerRun: 20000 }")).toHaveLength(0);
+  });
+
   it("explains a loop that is not inside a git repo", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "ll-norepo-"));
     mkdirSync(path.join(dir, ".lamplighter"));

@@ -86,7 +86,8 @@ Tick each line. If one fails, note what you saw and go on.
 
 **Run it**
 
-- [ ] Press **Run now** in the form. A message says it is running and you can keep working.
+- [ ] Press **Run now** in the form. A message says it is running and you can keep working, and the run's page opens with
+      each step as it happens.
 - [ ] When it finishes, a notification says what happened, with **View run**.
 - [ ] The Lamplighter icon shows a count, and the run is under **Needs review** in Recent runs.
 - [ ] **View run** shows what happened, the agent's summary, the four **Safety checks** (all passed) and the
@@ -95,6 +96,13 @@ Tick each line. If one fails, note what you saw and go on.
 - [ ] **Mark reviewed** takes it out of Needs review.
 - [ ] Run it again and press **Discard** on the new run: its branch and working copy are deleted.
 - [ ] Source Control in the test repo shows no new untracked files from the run.
+
+**Stop and limits**
+
+- [ ] Start a run and press **Stop** on its page. It ends within a few seconds, the page says **Stopped**, and any
+      unfinished work is offered to keep or discard, without **Push**.
+- [ ] Start a run and stop it with the Stop icon on its row in Recent runs.
+- [ ] Set **Tokens per run** to 10000: the form warns that it is low, and a Claude Code run stops with the reason.
 
 **Safety checks that stop a run**
 

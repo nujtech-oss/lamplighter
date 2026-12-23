@@ -8,6 +8,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describeCron, nextRuns } from "./core/cron";
 import { repoRoot } from "./core/git";
+import type { LiveStep } from "./core/liveLog";
 import { discover, SOURCE_LABELS } from "./core/inventory";
 import { parseLoopFile } from "./core/loopFile";
 import { conflictFollowUp, runLoop } from "./core/runner";
@@ -28,6 +29,7 @@ const HELP = `lamp: Lamplighter command line
   lamp next <loop>            Next 5 run times for a loop
   lamp run <loop> [--ticket T] Run a loop now, with all guards
   lamp fix <run-id>           Follow-up run that resolves the conflicts a held run reported
+  lamp stop <run-id>          Stop a run that is going; its partial work is kept
   lamp runs                   Recent runs
   lamp install | uninstall    Add or remove the per-minute OS job (launchd, systemd, Task Scheduler)
   lamp tick                   What the OS job calls: start every loop that is due
@@ -59,6 +61,25 @@ function run(cmd: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) =>
     execFile(cmd, args, (err, _o, stderr) => (err ? reject(new Error(`${cmd} ${args.join(" ")}: ${String(stderr).trim() || err.message}`)) : resolve())),
   );
+}
+
+/** Ctrl+C stops the agent and records the run as stopped. A second Ctrl+C leaves at once. */
+function stopSignal(): AbortSignal {
+  const c = new AbortController();
+  for (const s of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+    process.on(s, () => {
+      if (c.signal.aborted) process.exit(130);
+      c.abort();
+    });
+  }
+  return c.signal;
+}
+
+const STEP_MARK: Record<LiveStep["kind"], string> = { say: "  ", do: "> ", blocked: "! ", done: "= ", error: "x ", raw: "  " };
+
+/** Steps go to stderr, and only for a person at a terminal: stdout stays the run's one-line result. */
+function printStep(s: LiveStep): void {
+  if (process.stderr.isTTY) process.stderr.write(`${STEP_MARK[s.kind]}${s.text}\n`);
 }
 
 async function withTickLock(fn: () => Promise<void>): Promise<void> {
@@ -120,7 +141,7 @@ async function main(): Promise<void> {
     case "run": {
       if (!a1) throw new Error("usage: lamp run <loop>");
       const repo = arg("--repo") ? path.resolve(arg("--repo")!) : await currentRepo();
-      const rec = await runLoop({ repoRoot: repo, loopFile: await loopPath(repo, a1), log, ticket: arg("--ticket") });
+      const rec = await runLoop({ repoRoot: repo, loopFile: await loopPath(repo, a1), log, ticket: arg("--ticket"), signal: stopSignal(), onStep: printStep });
       console.log(`${rec.loop} ${rec.id}: ${rec.status}${rec.reason ? `: ${rec.reason}` : ""}`);
       for (const f of rec.guardFindings ?? []) console.log(`  ${f.severity === "block" ? "BLOCK" : "warn "} ${f.guard}: ${f.message}${f.file ? ` (${f.file}${f.line ? `:${f.line}` : ""})` : ""}`);
       if (rec.branch) console.log(`  branch ${rec.branch}`);
@@ -130,11 +151,20 @@ async function main(): Promise<void> {
     case "fix": {
       const held = (await log.recent()).find((r) => r.id === a1);
       if (!held) throw new Error(`no run ${a1}`);
-      const followUp = conflictFollowUp(held);
-      if (!followUp) throw new Error(`run ${a1} has no conflicts to fix`);
+      if (!conflictFollowUp(held)) throw new Error(`run ${a1} has no conflicts to fix`);
       const repo = await currentRepo();
-      const rec = await runLoop({ repoRoot: repo, loopFile: await loopPath(repo, held.loop), log, followUp });
+      const rec = await runLoop({ repoRoot: repo, loopFile: await loopPath(repo, held.loop), log, fixOf: held, signal: stopSignal(), onStep: printStep });
       console.log(`${rec.loop} ${rec.id}: ${rec.status}${rec.reason ? `: ${rec.reason}` : ""}`);
+      return;
+    }
+    case "stop": {
+      if (!a1) throw new Error("usage: lamp stop <run-id>");
+      await log.closeStale(new Date());
+      const rec = (await log.recent()).find((r) => r.id === a1);
+      if (!rec) throw new Error(`no run ${a1}`);
+      if (rec.status !== "running") throw new Error(`run ${a1} is not running (${rec.status})`);
+      await log.requestStop(a1);
+      console.log(`Stopping ${rec.loop}. What it changed so far stays in its working copy.`);
       return;
     }
     case "runs": {

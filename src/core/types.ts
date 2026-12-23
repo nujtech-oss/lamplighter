@@ -6,7 +6,11 @@ export type AgentId = "claude-code" | "codex" | "copilot" | "cursor";
 
 export type CompactionLevel = "early" | "default" | "late" | "off";
 
-export type Billing = "subscription" | "api-key";
+/**
+ * auto: whatever the agent CLI picks, with a note on the run when an API key is set. subscription: API keys are
+ * removed from the agent's environment. api-key: paying by key is intended, so there is no note.
+ */
+export type Billing = "auto" | "subscription" | "api-key";
 
 /** What the agent may do on its own during an unattended run. */
 export type AgentPermissions = "read-only" | "edit" | "full";
@@ -123,7 +127,15 @@ export interface RunRecord {
   filesChanged?: number;
   inputTokens?: number;
   outputTokens?: number;
+  /** Tokens read from the prompt cache. Not counted against the token cap. */
+  cachedTokens?: number;
   costUsd?: number;
+  /** Copilot bills in premium requests, not tokens. */
+  premiumRequests?: number;
+  /** The run was ended early, by the person or by the loop's token cap. */
+  stopped?: "user" | "token-cap";
+  /** The Lamplighter process doing the run, so a run cut off by a restart can be told from a live one. */
+  runnerPid?: number;
   /** Repo the run belongs to, so the editor can show its diff and act on its branch. */
   repoRoot?: string;
   /** Commit the run started from. */

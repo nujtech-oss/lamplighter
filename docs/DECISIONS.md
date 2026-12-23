@@ -35,3 +35,15 @@ Lamplighter's commits run the repo's own hooks. A hook failure fails the run ins
 ## 2026-12-07: Editor and scheduler share one code path
 
 The extension's Run now calls the bundled `out/cli.js` (with `ELECTRON_RUN_AS_NODE=1`), the same entry point the OS job calls. Run records live in `~/.lamplighter/runs` (or `$LAMPLIGHTER_HOME/runs`) for both.
+
+## 2026-12-23: `billing` defaults to `auto`
+
+An API key in the environment can switch an agent from the user's plan to pay-per-token without saying so. Always removing the key would break people who only have a key, so `auto` leaves it and says so on the run. `subscription` removes it. This replaces the earlier default, `subscription`, which had no effect.
+
+## 2026-12-23: Git write commands are denied where the CLI can do it
+
+This adds to "Lamplighter does git, not the agent". The prompt alone is not enforcement, so Claude Code and Copilot CLI also get deny rules. Codex and Cursor cannot do this, so the runner looks for the agent's own commits and pushes afterwards. Deny rules match command text and can be worked around by a script, so they are a guard against mistakes and not a sandbox.
+
+## 2026-12-23: Stop is a request file, not a signal from the editor
+
+The editor or CLI writes `runs/live/<id>.stop`; the process that owns the run sees it and ends its own child processes. Nothing kills a process id read from a file, which could by then belong to another program.

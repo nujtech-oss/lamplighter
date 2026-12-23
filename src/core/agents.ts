@@ -332,6 +332,9 @@ function lastText(stdout: string): string {
 
 /** One parser per CLI. Claude also gets a stderr check, since a weekly limit can print nothing to stdout. */
 export function parseOutcome(agent: AgentId, stdout: string, stderr: string, exitCode: number): AgentOutcome {
+  // Windows programs end lines with \r\n; the \r must not end up in messages.
+  stdout = stdout.replace(/\r\n/g, "\n");
+  stderr = stderr.replace(/\r\n/g, "\n");
   if (agent === "claude-code") {
     const o = parseClaudeResult(stdout, exitCode);
     const err = stderr.trim().split("\n").filter(Boolean).at(-1);

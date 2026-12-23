@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { API_KEY_VARS, buildInvocation, DENIED_GIT, parseOutcome, TESTED_VERSIONS } from "../../src/core/agents";
+import { resolveCommand } from "../../src/core/agentPath";
 import { parseLive } from "../../src/core/liveLog";
 import { parseLoopFile } from "../../src/core/loopFile";
 import type { AgentId } from "../../src/core/types";
@@ -29,7 +30,7 @@ function flagsIn(args: string[]): string[] {
 }
 
 describe.each(Object.entries(flagFile) as [AgentId, string][])("%s accepts every flag Lamplighter passes", (agent, file) => {
-  const known = new Set(fx(file).split("\n").filter(Boolean));
+  const known = new Set(fx(file).split(/\r?\n/).filter(Boolean));
   it(`against ${file}`, () => {
     for (const l of matrix(agent)) {
       const inv = buildInvocation(l, "PROMPT");
@@ -141,15 +142,19 @@ describe("Cursor CLI output", () => {
   });
 });
 
+it("Windows line endings do not reach the message", () => {
+  const crlf = (t: string) => t.replace(/\r?\n/g, "\r\n");
+  const r = parseOutcome("copilot", crlf(fx("copilot-1.0.128-auth-error.jsonl")), crlf(fx("copilot-1.0.128-auth-error.stderr")), 1);
+  expect(r.ok).toBe(false);
+  expect(r.message).not.toContain("\r");
+});
+
 describe.runIf(process.env.LAMPLIGHTER_CONTRACT_LIVE === "1")("installed CLIs (LAMPLIGHTER_CONTRACT_LIVE=1)", () => {
   const help: Record<string, [string, string[]]> = { "claude-code": ["claude", ["--help"]], codex: ["codex", ["exec", "--help"]], copilot: ["copilot", ["--help"]] };
-  it.each(Object.entries(help))("%s", (agent, [cmd, args]) => {
-    let text = "";
-    try {
-      text = execFileSync(cmd, args, { encoding: "utf8", timeout: 30_000 });
-    } catch {
-      return; // not installed here
-    }
+  it.for(Object.entries(help))("%s", async ([agent, [cmd, args]], ctx) => {
+    const found = await resolveCommand(cmd);
+    if (!found) return ctx.skip(`${cmd} is not installed here`);
+    const text = execFileSync(found, args, { encoding: "utf8", timeout: 30_000 });
     for (const l of matrix(agent as AgentId)) for (const f of flagsIn(buildInvocation(l, "P").args)) expect(text, `${cmd} ${f}`).toContain(f);
   });
 });

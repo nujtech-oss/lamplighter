@@ -57,6 +57,7 @@ textarea { resize: vertical; line-height: 1.45; }
 textarea.prompt { min-height: 150px; font-family: var(--vscode-editor-font-family); font-size: var(--vscode-editor-font-size); }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .days label { display: inline-flex; align-items: center; gap: 4px; margin-right: 8px; color: var(--vscode-foreground); }
+.tick { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .switch { display: flex; align-items: center; gap: 10px; cursor: pointer; }
 .switch input { appearance: none; width: 32px; height: 18px; border-radius: 9px; background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, #8886); position: relative; cursor: pointer; flex: none; margin: 0; }
 .switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--vscode-descriptionForeground); transition: left .12s; }

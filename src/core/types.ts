@@ -63,6 +63,8 @@ export interface LoopDefinition {
   endDate: string;
   agent: AgentId;
   model: string;
+  /** Agents that take over, in this order, when the one before stops on its usage limit. */
+  fallback: AgentId[];
   /** read-only: look only. edit: change files, plus the commands in allowCommands. full: anything, no prompts. */
   permissions: AgentPermissions;
   /** Shell commands the agent may run without asking, matched by prefix (e.g. "npm test"). */
@@ -106,6 +108,8 @@ export interface InventoryEntry {
   cron?: string;
   /** Folder name of the repo (or workspace folder) a Lamplighter loop belongs to. */
   repo?: string;
+  /** Position in a file that holds several tasks, so one of them can be imported. */
+  taskIndex?: number;
   /** An archived Lamplighter loop, in `.lamplighter/archive/`. It never runs. */
   archived?: boolean;
 }
@@ -145,7 +149,15 @@ export interface RunRecord {
   /** Last lines the agent printed to stderr, secrets scrubbed, for failed runs. */
   errorOutput?: string;
   /** What the person decided about the result in the run panel. */
-  resolution?: "reviewed" | "pushed" | "discarded";
+  resolution?: "reviewed" | "pushed" | "discarded" | "merged";
+  /** Branch the run started from and its pull request goes to. */
+  baseBranch?: string;
+  /** The pull request opened for this run. */
+  prUrl?: string;
+  /** Agents that stopped on their usage limit before `agent` took over. */
+  fallbackFrom?: AgentId[];
+  /** Why the working copy was removed on its own: its branch was merged, or the run was old. */
+  cleanedUp?: "merged" | "old";
   /** SHA-256 of the instructions file the run used. */
   instructionsHash?: string;
   guardFindings?: GuardFinding[];

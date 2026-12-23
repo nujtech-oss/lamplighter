@@ -8,8 +8,10 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { describeCron, nextRuns } from "./core/cron";
 import { AGENT_CLI, resolveCommand } from "./core/agentPath";
-import { git, gitVersion } from "./core/git";
-import { discover } from "./core/inventory";
+import { cleanUp, CLEANUP_MONTHS, planCleanup, type CleanupPlan } from "./core/cleanup";
+import { defaultBase, git, gitVersion } from "./core/git";
+import { importLoops, saveImported } from "./core/interop";
+import { discover, SOURCE_LABELS } from "./core/inventory";
 import { DEFAULT_BRANCH_TEMPLATE, parseLoopFile, updateLoopText } from "./core/loopFile";
 import { archiveTarget, lamplighterDir, loopLocation, restoreTarget } from "./core/loopPaths";
 import { preflight, type PreflightIssue } from "./core/preflight";
@@ -17,6 +19,7 @@ import { RunLog } from "./core/runLog";
 import { loadRegistry, saveRegistry, SCHEDULER_MARKER } from "./core/scheduler";
 import { TEMPLATES } from "./core/templates";
 import type { InventoryEntry, RunRecord } from "./core/types";
+import { Home } from "./views/home";
 import { LoopEditorProvider } from "./views/loopEditor";
 import { showRun, type RunPanelHost } from "./views/runPanel";
 import { needsReview, newlyFinished, runNotice } from "./views/inbox";
@@ -199,6 +202,70 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   };
 
+  // ---------- home ----------
+  // Planning a clean-up asks git about every working copy, so Home reuses the answer for a while.
+  let plan: { at: number; value: CleanupPlan } | undefined;
+  const cleanupPlan = async (fresh = false): Promise<CleanupPlan> => {
+    if (fresh || !plan || Date.now() - plan.at > 120_000) plan = { at: Date.now(), value: await planCleanup(await runLog().recent(CLEANUP_MONTHS)) };
+    return plan.value;
+  };
+  const home = new Home({
+    data: async () => {
+      const now = new Date();
+      const recent = (await runLog().recent()).filter((r) => !hiddenRuns.has(r.id));
+      const loopsNow = await Promise.all(
+        entries
+          .filter((e) => e.managed && !e.archived)
+          .map(async (e) => {
+            const loop = parseLoopFile(await fs.readFile(e.file, "utf8").catch(() => ""), path.basename(e.file, ".loop.md")).loop;
+            return {
+              name: e.name,
+              file: e.file,
+              repo: e.repo,
+              agent: loop?.agent ?? "",
+              enabled: e.enabled,
+              schedule: e.schedule,
+              next: loop && loop.schedule !== "manual" ? nextRuns(loop.schedule, now, 1)[0] : undefined,
+              maxUsdPerWeek: loop?.budget.maxUsdPerWeek ?? 0,
+              problem: issuesByFile.get(e.file)?.find((i) => i.level === "error")?.message ?? (loop ? undefined : "The loop file has errors."),
+            };
+          }),
+      );
+      const many = new Set(loopsNow.map((l) => l.repo)).size > 1;
+      const p = await cleanupPlan();
+      return {
+        schedulerOn: await schedulerOn(),
+        loops: loopsNow.map((l) => ({ ...l, repo: many ? l.repo : undefined })),
+        review: recent.filter((r) => needsReview(r, hiddenRuns, seenRuns)),
+        runs: recent,
+        copies: p.copies,
+        removable: p.items.length,
+        now,
+      };
+    },
+    act: async (name, arg) => {
+      switch (name) {
+        case "openLoop":
+        case "runNow":
+          if (arg && entries.some((e) => e.managed && e.file === arg)) await vscode.commands.executeCommand(`lamplighter.${name}`, { file: arg });
+          return;
+        case "openRun": {
+          const rec = arg ? await latestRun(arg) : undefined;
+          if (rec) await vscode.commands.executeCommand("lamplighter.openRun", rec);
+          return;
+        }
+        case "newLoop":
+        case "importLoop":
+        case "checkSetup":
+        case "schedulerOn":
+        case "schedulerOff":
+        case "cleanUp":
+          await vscode.commands.executeCommand(`lamplighter.${name}`);
+      }
+    },
+  });
+  context.subscriptions.push(home);
+
   // ---------- status bar ----------
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
   status.command = "lamplighter.schedulerMenu";
@@ -248,12 +315,14 @@ export function activate(context: vscode.ExtensionContext): void {
     lens.refresh();
     setRuns(recent);
     await updateStatus();
+    await home.refresh();
   };
   const refreshRuns = async () => {
     const recent = await runLog().recent();
     loops.setRuns(recent);
     setRuns(recent);
     await updateStatus();
+    await home.refresh();
   };
 
   // ---------- actions ----------
@@ -344,9 +413,16 @@ export function activate(context: vscode.ExtensionContext): void {
       void vscode.window.showInformationMessage(r.stdout.split("\n")[0] || r.stderr.trim());
       await refresh();
     },
-    resolve: async (rec: RunRecord, resolution: NonNullable<RunRecord["resolution"]>) => {
+    baseBranch: async (rec) => {
+      if (rec.baseBranch) return rec.baseBranch;
+      // Runs from before 0.3.0 did not record it.
+      const text = rec.repoRoot ? await fs.readFile(path.join(rec.repoRoot, ".lamplighter", `${rec.loop}.loop.md`), "utf8").catch(() => "") : "";
+      return parseLoopFile(text, rec.loop).loop?.baseBranch ?? "main";
+    },
+    resolve: async (rec, resolution, more = {}) => {
       const latest = (await latestRun(rec.id)) ?? rec;
-      await runLog().append({ ...latest, resolution });
+      await runLog().append({ ...latest, ...more, resolution });
+      plan = undefined;
       await refreshRuns();
     },
   };
@@ -532,6 +608,71 @@ export function activate(context: vscode.ExtensionContext): void {
     return out.sort();
   };
 
+  /** Which project a new or imported loop is for. Asks only when there is more than one. */
+  const pickRepo = async (title: string): Promise<string | undefined> => {
+    const folders = vscode.workspace.workspaceFolders ?? [];
+    if (!folders.length) return void vscode.window.showWarningMessage("Open a project folder first (File > Open Folder).");
+    const repos = (await Promise.all(folders.map((f) => findRepos(f.uri.fsPath)))).flat();
+    if (!repos.length) {
+      return void vscode.window.showWarningMessage("Lamplighter loops live inside a git repository, and none was found in this workspace. Open a project folder, or run git init in this one.");
+    }
+    if (repos.length === 1) return repos[0];
+    return (await vscode.window.showQuickPick(repos.map((r) => ({ label: path.basename(r), description: r, r })), { title }))?.r;
+  };
+
+  /** Copy a task from another scheduler into a paused loop. The other tool's file is left as it is. */
+  const importLoop = async (from?: InventoryEntry) => {
+    let source = from && !from.managed ? { file: from.file, taskIndex: from.taskIndex, label: SOURCE_LABELS[from.source] } : undefined;
+    if (!source) {
+      const found = entries.filter((e) => !e.managed && !e.warnings.includes("unrecognised file format"));
+      type Item = vscode.QuickPickItem & { e?: InventoryEntry; browse?: boolean };
+      const items: Item[] = found.map((e) => ({ label: e.name, description: [SOURCE_LABELS[e.source], e.schedule].filter(Boolean).join(" · "), detail: e.file, e }));
+      items.push({ label: "$(folder-opened) Choose a file…", detail: "A VS Code *.automation.md, a Claude Desktop SKILL.md, or a scheduler's .json file", browse: true });
+      const pick = await vscode.window.showQuickPick(items, { title: "Import an existing schedule", placeHolder: found.length ? "Tasks found on this computer" : "No scheduled tasks were found; choose a file", matchOnDescription: true });
+      if (!pick) return;
+      if (pick.e) source = { file: pick.e.file, taskIndex: pick.e.taskIndex, label: SOURCE_LABELS[pick.e.source] };
+      else {
+        const uri = (await vscode.window.showOpenDialog({ title: "Import a schedule", canSelectMany: false, openLabel: "Import", filters: { "Scheduled tasks": ["md", "json"] } }))?.[0];
+        if (!uri) return;
+        source = { file: uri.fsPath, taskIndex: undefined, label: path.basename(uri.fsPath) };
+      }
+    }
+    let made: Awaited<ReturnType<typeof saveImported>>;
+    let repo: string | undefined;
+    try {
+      const ready = importLoops(source.file, await fs.readFile(source.file, "utf8"), { taskIndex: source.taskIndex });
+      repo = await pickRepo("Which project should the imported loop work on?");
+      if (!repo) return;
+      made = await saveImported(repo, ready);
+    } catch (e) {
+      return void vscode.window.showErrorMessage(`Could not import ${path.basename(source.file)}: ${(e as Error).message}`);
+    }
+    await register(repo);
+    await refresh();
+    await vscode.commands.executeCommand("vscode.openWith", vscode.Uri.file(made[0]!.file), LoopEditorProvider.viewType);
+    const notes = [...new Set(made.flatMap((m) => m.warnings))];
+    const what = made.length === 1 ? made[0]!.name : `${made.length} loops`;
+    void vscode.window.showInformationMessage(`Imported ${what}, paused. Turn off the original in ${source.label} before you resume, or both will run.${notes.length ? ` Note: ${notes.join("; ")}.` : ""}`);
+  };
+
+  const cleanUpCopies = async () => {
+    const p = await cleanupPlan(true);
+    if (!p.items.length) return void vscode.window.showInformationMessage(p.copies ? "Nothing to clean up: every working copy is recent, or holds work that is not committed." : "There are no working copies to clean up.");
+    const line = (i: (typeof p.items)[number]) => `${i.run.loop}, ${new Date(i.run.startedAt).toLocaleDateString()}: ${i.reason === "merged" ? "merged, its branch goes too" : "old, its branch is kept"}`;
+    const detail = [...p.items.slice(0, 12).map(line), ...(p.items.length > 12 ? [`and ${p.items.length - 12} more`] : [])].join("\n");
+    const ok = await vscode.window.showWarningMessage(`Remove ${p.items.length} working cop${p.items.length === 1 ? "y" : "ies"}?`, { modal: true, detail }, "Clean up");
+    if (ok !== "Clean up") return;
+    const problems: string[] = [];
+    for (const item of p.items) {
+      const why = await cleanUp(item, runLog());
+      if (why) problems.push(`${item.run.loop}: ${why}`);
+    }
+    plan = undefined;
+    await refreshRuns();
+    if (problems.length) void vscode.window.showWarningMessage(`Kept ${problems.length}: ${problems[0]}`);
+    else void vscode.window.showInformationMessage(`Removed ${p.items.length} working cop${p.items.length === 1 ? "y" : "ies"}.`);
+  };
+
   const newLoop = async () => {
     const folders = vscode.workspace.workspaceFolders ?? [];
     if (!folders.length) return void vscode.window.showWarningMessage("Open a project folder first (File > Open Folder).");
@@ -540,17 +681,7 @@ export function activate(context: vscode.ExtensionContext): void {
       { title: "New Lamplighter loop", placeHolder: "Start from a ready-made loop" },
     );
     if (!tpl) return;
-    const repos = (await Promise.all(folders.map((f) => findRepos(f.uri.fsPath)))).flat();
-    if (!repos.length) {
-      return void vscode.window.showWarningMessage("Lamplighter loops live inside a git repository, and none was found in this workspace. Open a project folder, or run git init in this one.");
-    }
-    const repo =
-      repos.length === 1
-        ? repos[0]!
-        : (await vscode.window.showQuickPick(
-            repos.map((r) => ({ label: path.basename(r), description: r, r })),
-            { title: "Which project should this loop work on?" },
-          ))?.r;
+    const repo = await pickRepo("Which project should this loop work on?");
     if (!repo) return;
     const name = await vscode.window.showInputBox({
       title: "Loop name",
@@ -560,8 +691,7 @@ export function activate(context: vscode.ExtensionContext): void {
         !/^[a-z0-9][a-z0-9-]{0,62}$/.test(v) ? "Use lowercase letters, digits and dashes" : (await exists(path.join(repo, ".lamplighter", `${v}.loop.md`))) ? "A loop with that name already exists" : undefined,
     });
     if (!name) return;
-    const branch = (await git(repo, ["rev-parse", "--abbrev-ref", "HEAD"])).stdout.trim();
-    const hasMain = (await git(repo, ["rev-parse", "--verify", "--quiet", "refs/heads/main"])).code === 0;
+    const base = await defaultBase(repo);
     const text = updateLoopText(
       LOOP_TEMPLATE(name),
       [
@@ -569,7 +699,7 @@ export function activate(context: vscode.ExtensionContext): void {
         { path: ["schedule"], value: tpl.t.schedule },
         { path: ["permissions"], value: tpl.t.permissions },
         { path: ["allowCommands"], value: tpl.t.allowCommands.length ? tpl.t.allowCommands : undefined },
-        { path: ["baseBranch"], value: hasMain || !branch || branch === "HEAD" ? "main" : branch },
+        { path: ["baseBranch"], value: base },
       ],
       tpl.t.prompt,
     );
@@ -644,6 +774,9 @@ export function activate(context: vscode.ExtensionContext): void {
   const cmd = (id: string, fn: (...args: never[]) => unknown) => context.subscriptions.push(vscode.commands.registerCommand(id, fn));
   cmd("lamplighter.refresh", () => refresh());
   cmd("lamplighter.newLoop", () => newLoop());
+  cmd("lamplighter.home", () => home.show());
+  cmd("lamplighter.importLoop", (arg?: { entry?: InventoryEntry }) => importLoop(arg?.entry));
+  cmd("lamplighter.cleanUp", () => cleanUpCopies());
   cmd("lamplighter.openLoop", async (arg: EntryArg) => {
     const file = fileOf(arg);
     if (!file) return;
@@ -791,6 +924,7 @@ export function activate(context: vscode.ExtensionContext): void {
     const pick = await vscode.window.showQuickPick(
       [
         on ? { label: "$(debug-pause) Turn scheduler off", id: "off", detail: "Loops run only when you press Run now." } : { label: "$(play) Turn scheduler on", id: "on", detail: "Checks every minute for due loops, even with the editor closed." },
+        { label: "$(home) Open Home", id: "home", detail: "What needs review, what runs next and what it cost." },
         { label: "$(add) New loop", id: "new" },
         { label: "$(list-unordered) Show loops and runs", id: "show" },
       ],
@@ -798,6 +932,7 @@ export function activate(context: vscode.ExtensionContext): void {
     );
     if (pick?.id === "on") await toggleScheduler(true);
     if (pick?.id === "off") await toggleScheduler(false);
+    if (pick?.id === "home") await home.show();
     if (pick?.id === "new") await newLoop();
     if (pick?.id === "show") await vscode.commands.executeCommand("workbench.view.extension.lamplighter");
   });

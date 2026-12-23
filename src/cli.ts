@@ -6,13 +6,18 @@ import { execFile, spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { AGENT_CLI } from "./core/agentPath";
+import { cleanUp, CLEANUP_MONTHS, planCleanup } from "./core/cleanup";
 import { describeCron, nextRuns } from "./core/cron";
+import { doctor, type DoctorLevel } from "./core/doctor";
 import { repoRoot } from "./core/git";
+import { importLoops, saveImported } from "./core/interop";
 import type { LiveStep } from "./core/liveLog";
 import { discover, SOURCE_LABELS } from "./core/inventory";
 import { parseLoopFile } from "./core/loopFile";
 import { conflictFollowUp, runLoop } from "./core/runner";
 import { RunLog } from "./core/runLog";
+import type { AgentId } from "./core/types";
 import { resolveCommand, widenedPath } from "./core/agentPath";
 import { dueLoops, JOB_LABEL, launchdPlist, loadRegistry, saveRegistry, SCHEDULER_MARKER, systemdUnits, windowsTickCmd } from "./core/scheduler";
 
@@ -31,6 +36,11 @@ const HELP = `lamp: Lamplighter command line
   lamp fix <run-id>           Follow-up run that resolves the conflicts a held run reported
   lamp stop <run-id>          Stop a run that is going; its partial work is kept
   lamp runs                   Recent runs
+  lamp import <file>          Turn another scheduler's task into a paused loop in this repo. Reads VS Code
+      [--task N] [--name N]   *.automation.md, a Claude Desktop SKILL.md, and claude-code-scheduler or Claude
+      [--agent A]             Code task files (.json; --task picks one, counting from 1)
+  lamp cleanup [--dry-run]    Remove working copies whose branch is merged or whose run is old
+  lamp doctor [--json]        Check agents, git, gh, the scheduler and every registered loop
   lamp install | uninstall    Add or remove the per-minute OS job (launchd, systemd, Task Scheduler)
   lamp tick                   What the OS job calls: start every loop that is due
   lamp status                 Scheduler state and registered repos, as JSON
@@ -104,8 +114,10 @@ async function main(): Promise<void> {
   switch (cmd) {
     case "register":
     case "unregister": {
-      const repo = await currentRepo(a1 ? path.resolve(a1) : undefined);
       const reg = await loadRegistry(REGISTRY);
+      // A repo that was moved or deleted can still be taken off the list.
+      const listed = a1 && cmd === "unregister" ? reg.repos.find((r) => r === a1 || r === path.resolve(a1)) : undefined;
+      const repo = listed ?? (await currentRepo(a1 ? path.resolve(a1) : undefined));
       reg.repos = cmd === "register" ? [...new Set([...reg.repos, repo])] : reg.repos.filter((r) => r !== repo);
       await saveRegistry(REGISTRY, reg);
       console.log(`${cmd === "register" ? "Registered" : "Unregistered"} ${repo}`);
@@ -178,6 +190,11 @@ async function main(): Promise<void> {
       await withTickLock(async () => {
         const reg = await loadRegistry(REGISTRY);
         const due = await dueLoops(reg, new Date());
+        // Once an hour, in its own process so a slow disk never delays a loop.
+        if (Date.now() - (Date.parse(reg.lastCleanup ?? "") || 0) > 3_600_000) {
+          reg.lastCleanup = new Date().toISOString();
+          spawn(process.execPath, [__filename, "cleanup"], { detached: true, stdio: "ignore" }).unref();
+        }
         await saveRegistry(REGISTRY, reg);
         for (const d of due) {
           // Each run is its own detached process, so one long loop never delays the others.
@@ -186,6 +203,51 @@ async function main(): Promise<void> {
           console.log(`${new Date().toISOString()} started ${d.name}${d.catchUp ? " (catch-up)" : ""}`);
         }
       });
+      return;
+    }
+    case "import": {
+      if (!a1) throw new Error("usage: lamp import <file> [--task N] [--name N] [--agent A]");
+      const agent = arg("--agent");
+      if (agent && !(agent in AGENT_CLI)) throw new Error(`--agent must be one of ${Object.keys(AGENT_CLI).join(", ")}`);
+      const task = arg("--task");
+      if (task !== undefined && !/^[1-9]\d*$/.test(task)) throw new Error("--task must be a number, counting from 1");
+      const src = path.resolve(a1);
+      const repo = await currentRepo();
+      const loops = importLoops(src, await fs.readFile(src, "utf8"), { taskIndex: task ? Number(task) - 1 : undefined, name: arg("--name"), agent: agent as AgentId | undefined });
+      for (const l of await saveImported(repo, loops)) {
+        console.log(`Imported .lamplighter/${l.name}.loop.md, paused.`);
+        for (const w of l.warnings) console.log(`  note: ${w}`);
+      }
+      console.log("Check each loop, turn off the original, then resume the loop; otherwise both will run.");
+      return;
+    }
+    case "cleanup": {
+      const dry = process.argv.includes("--dry-run");
+      const plan = await planCleanup(await log.recent(CLEANUP_MONTHS));
+      for (const item of plan.items) {
+        const what = item.reason === "merged" ? "merged; its branch goes too" : "old; its branch is kept";
+        const problem = dry ? undefined : await cleanUp(item, log);
+        console.log(`${problem ? "kept" : dry ? "would remove" : "removed"} ${item.worktree} (${problem ?? what})`);
+      }
+      if (!plan.items.length) console.log(plan.copies ? `Nothing to clean up. ${plan.copies} working cop${plan.copies === 1 ? "y is" : "ies are"} still in use.` : "Nothing to clean up.");
+      return;
+    }
+    case "doctor": {
+      const items = await doctor({ stateDir: STATE_DIR });
+      if (process.argv.includes("--json")) console.log(JSON.stringify(items, null, 2));
+      else {
+        const mark: Record<DoctorLevel, string> = { ok: "ok   ", info: "-    ", warn: "warn ", error: "ERROR" };
+        for (const group of ["Agents", "Tools", "Scheduler", "Loops"] as const) {
+          console.log(`${group === "Agents" ? "" : "\n"}${group}`);
+          for (const i of items.filter((x) => x.group === group)) {
+            console.log(`  ${mark[i.level]} ${i.label}: ${i.detail}`);
+            if (i.fix) console.log(`        ${i.fix}`);
+          }
+        }
+        const n = (l: DoctorLevel) => items.filter((i) => i.level === l).length;
+        console.log(n("error") ? `\n${n("error")} to fix, ${n("warn")} to look at.` : n("warn") ? `\nReady. ${n("warn")} to look at.` : "\nEverything is ready.");
+      }
+      process.exitCode = items.some((i) => i.level === "error") ? 1 : 0;
       return;
     }
     case "status": {

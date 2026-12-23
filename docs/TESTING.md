@@ -118,6 +118,21 @@ Tick each line. If one fails, note what you saw and go on.
 - [ ] **Restore** brings it back paused; **Resume** turns it on.
 - [ ] **Archive finished runs** (Recent runs title bar) hides finished runs but keeps the ones that need review.
 
+**Home, import and clean-up**
+
+- [ ] The house icon in the Loops view opens **Home**. The numbers match Recent runs, and it updates when a run ends.
+- [ ] Put a claude-code-scheduler file in `.claude/schedules.json`, or export a VS Code automation. **Import** on Home
+      lists it and makes a paused loop. The original file is unchanged.
+- [ ] Merge a run's branch into `main`, then run **Lamplighter: Clean up working copies**: it lists that run, and removes
+      its copy and branch after you confirm.
+- [ ] `lamp doctor` lists your agents and says what to fix.
+
+**Pull request and hand-over** (needs a GitHub test repo; hand-over also needs a second agent)
+
+- [ ] **Open pull request** on a finished run pushes its branch and opens the pull request. The button becomes
+      **View pull request**.
+- [ ] Tick a second agent under **At its usage limit**. When the first one is at its limit, the run page names both.
+
 **Scheduler** (this adds one per-minute job to your OS: launchd, systemd or Task Scheduler)
 
 - [ ] Click the Lamplighter item in the status bar and turn the scheduler on. Set the test loop to run a minute or

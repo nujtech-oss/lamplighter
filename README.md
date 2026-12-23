@@ -28,9 +28,10 @@ Lamplighter works with Claude Code, with early support for Codex, Copilot CLI an
 
 - **Safe to leave running.** Every change an agent makes goes through a secret scan, a check that new packages really exist, and a merge-conflict dry run before anything is committed or pushed. A run that fails a check is held for you, not pushed.
 - **Any agent you already use.** Claude Code, Codex, Copilot CLI or Cursor CLI, with your own accounts. Switch a loop to another agent with one setting. Claude Code is the tested one; the other three are early, so please report what breaks.
+- **Keeps going at a usage limit.** Name a second agent, and it takes over in the same working copy when the first one hits its limit.
 - **Spend you decide.** Each loop has its own runs-per-day and dollars-per-week limit, and can skip the provider's busy hours. The dollar limit needs the cost the agent reports, which today means Claude Code; the runs-per-day limit works with every agent.
 - **Watch it, or stop it.** See each step as the agent takes it, and stop a run with one click. A token limit can stop a Claude Code run that gets out of hand.
-- **Review in the morning, inside VS Code.** Runs that need you collect in an inbox with a count on the Lamplighter icon. Open one to see the agent's summary, each check's result and a diff for every file, then push, keep or discard.
+- **Review in the morning, inside VS Code.** Runs that need you collect in an inbox with a count on the Lamplighter icon. Open one to see the agent's summary, each check's result and a diff for every file, then open a pull request, push, keep or discard.
 - **Your machine, your repo.** Each run works in its own copy of the repo (a git worktree), so your files are never touched. Loops are Markdown files you can review and commit.
 
 ## How it differs
@@ -41,7 +42,8 @@ Lamplighter works with Claude Code, with early support for Codex, Copilot CLI an
 | Where it runs | Your machine, a fresh worktree per run | Often the vendor's cloud |
 | Spend control | Runs per day, per loop; dollars per week and tokens per run with Claude Code | Plan or account limits |
 | Before anything is pushed | Secret scan, package check, merge-conflict dry run | Varies by vendor |
-| Review | An inbox in VS Code: diff, push, keep or discard | The vendor's app or web page |
+| At a usage limit | Another agent can take over the run | Waits for the limit to reset |
+| Review | An inbox in VS Code: diff, pull request, push, keep or discard | The vendor's app or web page |
 | Price | Free, Apache-2.0 | Part of the vendor's plan |
 
 ## Install
@@ -60,7 +62,7 @@ code --install-extension nujtech.lamplighter
 
 - **One agent CLI, installed and signed in:** [Claude Code](https://code.claude.com/docs), or (early support) Codex, Copilot CLI or Cursor CLI. Loops run with your own account.
 - **git**, and a repo for the loop to work in.
-- **GitHub CLI (`gh`)**, only for loops that open pull requests.
+- **GitHub CLI (`gh`)**, for loops that open pull requests by themselves. The **Open pull request** button works without it, through the browser.
 - **macOS, Linux or Windows.** The scheduler is one per-minute job: launchd, systemd or Task Scheduler.
 - Scheduled runs need the computer awake. If it slept through a run, the loop runs once when it wakes (runs missed more than 7 days ago are skipped).
 
@@ -74,6 +76,12 @@ Open **Get started with Lamplighter** from the Welcome page, or the **Get starte
 2. **Create a loop** from a ready-made one, such as "Fix failing tests every night". Set when it runs and what the agent may do in the form.
 3. **Run it now** to try it. Lamplighter checks first and tells you exactly what to fix if something is missing.
 4. **Review the result, then turn the scheduler on.** Loops then run on time even with the editor closed, as long as the computer is awake.
+
+## Home
+
+![Home: runs that need review, the last 14 days, and every loop with its state and spend](images/screens/home.png)
+
+The house icon in the sidebar opens **Home**: what needs review, how the last 14 days went, and each loop with its next run and its spend against the weekly limit. A loop that can't run is at the top, with the reason and a **Fix** button.
 
 ## The sidebar
 
@@ -101,6 +109,25 @@ The task, schedule, agent, safety checks and limits are on one page. Branches, t
 
 Each run shows what the agent did and why, every safety check with its result (passes included), the files it changed with a side-by-side diff, and what it cost.
 
+**Open pull request** pushes the run's branch and opens a pull request with the agent's summary and the check results.
+
+## When an agent hits its limit
+
+Under **At its usage limit** in the form, tick the agents that may take over (`fallback` in the file). When the first agent stops on its usage limit, the next one gets the same task in the same working copy, with the changes made so far. The same safety checks run at the end. Your runs-per-day, dollar and token limits count the whole run, not each agent.
+
+## Bring your existing schedules
+
+**Import** on Home turns a task from claude-code-scheduler, Claude Code, Claude Desktop or an exported VS Code automation into a loop. Lamplighter does not change the original. The loop starts paused: check it, turn the original off, then press **Resume**. Claude Desktop keeps its schedule inside the app, so set the time again for those.
+
+## Clean-up
+
+Each run leaves a working copy in `.lamplighter/worktrees`. With the scheduler on, Lamplighter removes a copy:
+
+- when its branch is merged into the base branch, squash merges included. The local branch goes too. A merge on GitHub is noticed after the next fetch.
+- 14 days after the run. The branch stays, so the work is not lost.
+
+A copy with uncommitted work is never removed, so held and stopped runs wait for you. Change this per loop with `worktree: { cleanupOnMerge: false, cleanupAfterDays: 0 }`, or run **Lamplighter: Clean up working copies** yourself; it shows the list first.
+
 ## A loop file
 
 Every loop is a plain Markdown file in `.lamplighter/`, so it can be reviewed and committed like code.
@@ -111,6 +138,7 @@ version: 1
 name: nightly-tests
 schedule: "0 2 * * *"        # five-field cron, local time, or "manual"
 agent: claude-code           # claude-code | codex | copilot | cursor
+fallback: [codex]            # takes over at a usage limit; leave out for none
 compaction: early            # early | default | late | off
 branch: "agent/{loop}/{date}-{id}"
 git: { commit: true, push: false, openPr: false }
@@ -134,6 +162,9 @@ lamp runs                  # recent runs, status and cost
 lamp stop <run-id>         # stop a run in progress
 lamp fix <run-id>          # follow-up run that resolves a held run's conflicts
 lamp list                  # every scheduled agent task Lamplighter can find
+lamp import <file>         # turn another scheduler's task into a paused loop
+lamp cleanup --dry-run     # which old working copies would be removed
+lamp doctor                # check agents, git, gh, the scheduler and every loop
 ```
 
 Lamplighter also lists the scheduled tasks you already have elsewhere (Claude Desktop local tasks, Claude Code session tasks, claude-code-scheduler files and exported VS Code automations), so they are all in one place.

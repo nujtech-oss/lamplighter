@@ -47,3 +47,15 @@ This adds to "Lamplighter does git, not the agent". The prompt alone is not enfo
 ## 2026-12-23: Stop is a request file, not a signal from the editor
 
 The editor or CLI writes `runs/live/<id>.stop`; the process that owns the run sees it and ends its own child processes. Nothing kills a process id read from a file, which could by then belong to another program.
+
+## 2026-12-23: A fallback agent continues in the same worktree
+
+Starting again from a clean copy would throw away paid work. The next agent sees the changes so far, and the checks look at the final diff whoever wrote it. Only a usage limit hands over: other failures would most likely fail again and cost twice.
+
+## 2026-12-23: Clean-up is never forced
+
+`git worktree remove` without `--force` refuses when there is uncommitted work, so git is the last check. An old run keeps its branch, because age does not mean the work was unwanted. A merged run's branch can go, because its content is in the base branch. Squash merges are found by merging the branch again in memory (`git merge-tree`): if that changes nothing, it is already in.
+
+## 2026-12-23: Imported loops start paused
+
+The original scheduler still has the task. An import that was active would run it twice.

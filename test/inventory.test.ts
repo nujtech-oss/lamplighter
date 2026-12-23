@@ -15,10 +15,10 @@ describe("inventory", () => {
     mkdirSync(join(home, ".claude", "scheduled-tasks", "morning-brief"), { recursive: true });
     writeFileSync(join(ws, ".lamplighter", "nightly.loop.md"), `---\nname: nightly\nschedule: "0 2 * * *"\n---\nrun tests\n`);
     writeFileSync(join(ws, ".lamplighter", "broken.loop.md"), `---\nname: broken\nschedule: "nope"\n---\nx\n`);
-    writeFileSync(join(ws, "ops", "triage.automation.md"), `---\nname: Issue triage\nschedule: "0 9 * * 1-5"\n---\nTriage issues\n`);
+    writeFileSync(join(ws, "ops", "triage.automation.md"), `---\nname: Issue triage\nschedule:\n  kind: cron\n  expression: "0 9 * * MON-FRI"\n---\nTriage issues\n`);
     writeFileSync(join(ws, ".claude", "scheduled_tasks.json"), JSON.stringify([{ id: "ab12cd34", cron: "*/5 * * * *", prompt: "check the deploy" }]));
     writeFileSync(join(home, ".claude", "scheduled-tasks", "morning-brief", "SKILL.md"), `---\nname: morning-brief\n---\nSummarize my day\n`);
-    writeFileSync(join(home, ".claude", "schedules.json"), JSON.stringify({ tasks: [{ name: "review", schedule: "0 9 * * *" }] }));
+    writeFileSync(join(home, ".claude", "schedules.json"), JSON.stringify({ version: 1, tasks: [{ name: "review", trigger: { type: "cron", expression: "0 9 * * *" }, execution: { command: "Review" } }] }));
 
     const all = await discover({ workspaces: [ws], home, scanClaudeDesktop: true, scanClaudeCode: true, scanVSCodeAutomations: true });
     const by = (s: string) => all.filter((e) => e.source === s);
@@ -28,7 +28,7 @@ describe("inventory", () => {
     expect(by("vscode-automation")[0]).toMatchObject({ name: "Issue triage", schedule: "Weekdays at 09:00", managed: false });
     expect(by("claude-code-session")[0]).toMatchObject({ name: "ab12cd34", schedule: "Every 5 minutes" });
     expect(by("claude-desktop")[0]).toMatchObject({ name: "morning-brief", schedule: "" });
-    expect(by("claude-code-scheduler")[0]).toMatchObject({ name: "review", schedule: "Daily at 09:00" });
+    expect(by("claude-code-scheduler")[0]).toMatchObject({ name: "review", schedule: "Daily at 09:00", taskIndex: 0 });
   });
 
   it("lists archived loops separately, never enabled", async () => {

@@ -114,6 +114,12 @@ export async function preflight(loopFile: string, opts: PreflightOptions = {}): 
   if (!agentPath) {
     issues.push({ level: "error", message: `${cli.label} (${cli.command}) was not found on this computer.`, fix: `Install it: ${cli.install}. If it is installed somewhere unusual, set LAMPLIGHTER_${cli.command.toUpperCase().replace(/-/g, "_")}_PATH to its full path.` });
   }
+  for (const fb of loop.fallback) {
+    const other = AGENT_CLI[fb];
+    if (!(await (opts.resolve ?? resolveCommand)(other.command))) {
+      issues.push({ level: "warn", message: `${other.label} (${other.command}) was not found, so it can't take over when the main agent reaches its limit.`, fix: `Install it: ${other.install}. Or untick it under Agent.` });
+    }
+  }
   if (loop.git.openPr && !(await (opts.resolve ?? resolveCommand)("gh"))) {
     issues.push({ level: "error", message: "This loop opens pull requests, which needs the GitHub CLI (gh).", fix: "Install it (brew install gh) and run gh auth login, or turn off Open PR." });
   }

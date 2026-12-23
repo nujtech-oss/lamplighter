@@ -33,6 +33,13 @@ export async function repoRoot(cwd: string): Promise<string> {
   return ok(cwd, ["rev-parse", "--show-toplevel"]);
 }
 
+/** The branch a new loop should start from: main when there is one, else the branch you are on. */
+export async function defaultBase(root: string): Promise<string> {
+  if ((await git(root, ["rev-parse", "--verify", "--quiet", "refs/heads/main"])).code === 0) return "main";
+  const current = (await git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"])).stdout.trim();
+  return current || "main";
+}
+
 export interface Worktree {
   path: string;
   branch: string;

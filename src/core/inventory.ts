@@ -3,9 +3,9 @@
 
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
-import { parse as parseYaml } from "yaml";
 import { describeCron } from "./cron";
-import { parseLoopFile, splitFrontmatter } from "./loopFile";
+import { jsonTasks, parseAutomation } from "./interop";
+import { parseLoopFile } from "./loopFile";
 import { ARCHIVE_DIR } from "./loopPaths";
 import type { InventoryEntry, SourceKind } from "./types";
 
@@ -85,22 +85,15 @@ async function vscodeAutomations(ws: string, depth = 0): Promise<InventoryEntry[
     const p = path.join(ws, e.name);
     if (e.isDirectory() && !SKIP_DIRS.has(e.name)) out.push(...(await vscodeAutomations(p, depth + 1)));
     else if (e.isFile() && e.name.endsWith(".automation.md")) {
-      const parts = splitFrontmatter((await readText(p)) ?? "");
-      let fm: Record<string, unknown> = {};
-      try {
-        fm = (parts ? (parseYaml(parts.frontmatter) as Record<string, unknown>) : {}) ?? {};
-      } catch {
-        /* reported below */
-      }
-      const schedule = typeof fm.schedule === "string" ? fm.schedule : typeof fm.cron === "string" ? fm.cron : "";
+      const r = parseAutomation((await readText(p)) ?? "", e.name);
       out.push({
         source: "vscode-automation",
-        name: typeof fm.name === "string" ? fm.name : e.name.replace(/\.automation\.md$/, ""),
-        schedule: schedule ? describeCron(schedule) : "",
+        name: r.automation?.name ?? e.name.replace(/\.automation\.md$/, ""),
+        schedule: r.automation ? describeCron(r.automation.schedule) : "",
         file: p,
         managed: false,
         enabled: true,
-        warnings: parts ? [] : ["could not read frontmatter"],
+        warnings: r.automation?.warnings ?? r.errors,
       });
     }
   }
@@ -131,37 +124,25 @@ async function claudeDesktopTasks(configDir: string): Promise<InventoryEntry[]> 
   return out;
 }
 
-/** Tolerant reader for JSON task lists whose exact shape is not documented. */
-function tasksFromJson(text: string): Array<Record<string, unknown>> {
-  try {
-    const data = JSON.parse(text) as unknown;
-    const list = Array.isArray(data) ? data : Array.isArray((data as { tasks?: unknown }).tasks) ? (data as { tasks: unknown[] }).tasks : [];
-    return list.filter((t): t is Record<string, unknown> => !!t && typeof t === "object");
-  } catch {
-    return [];
-  }
-}
-
-async function jsonTasks(file: string, source: SourceKind): Promise<InventoryEntry[]> {
+async function jsonEntries(file: string, source: SourceKind): Promise<InventoryEntry[]> {
   const text = await readText(file);
   if (text === undefined) return [];
-  const tasks = tasksFromJson(text);
+  const tasks = jsonTasks(text);
   if (!tasks.length && text.trim()) {
+    // An empty task list is fine; anything else is a format we do not know.
+    if (/"tasks"\s*:\s*\[\s*\]|^\s*\[\s*\]\s*$/.test(text)) return [];
     return [{ source, name: path.basename(file), schedule: "", file, managed: false, enabled: false, warnings: ["unrecognised file format"] }];
   }
-  return tasks.map((t, i) => {
-    const cron = [t.cron, t.schedule, t.cronExpression].find((v): v is string => typeof v === "string") ?? "";
-    const label = [t.name, t.id, t.prompt].find((v): v is string => typeof v === "string") ?? `task ${i + 1}`;
-    return {
-      source,
-      name: label.length > 60 ? `${label.slice(0, 57)}...` : label,
-      schedule: cron ? describeCron(cron) : "",
-      file,
-      managed: false,
-      enabled: t.enabled !== false,
-      warnings: [],
-    };
-  });
+  return tasks.map((t, i) => ({
+    source,
+    name: t.name.length > 60 ? `${t.name.slice(0, 57)}...` : t.name,
+    schedule: t.schedule === "manual" ? "" : describeCron(t.schedule),
+    file,
+    managed: false,
+    enabled: t.enabled,
+    warnings: t.warnings,
+    taskIndex: i,
+  }));
 }
 
 export async function discover(opts: InventoryOptions): Promise<InventoryEntry[]> {
@@ -172,11 +153,11 @@ export async function discover(opts: InventoryOptions): Promise<InventoryEntry[]
   for (const ws of opts.workspaces) {
     if (opts.scanVSCodeAutomations) all.push(...(await vscodeAutomations(ws)));
     if (opts.scanClaudeCode) {
-      all.push(...(await jsonTasks(path.join(ws, ".claude", "scheduled_tasks.json"), "claude-code-session")));
-      all.push(...(await jsonTasks(path.join(ws, ".claude", "schedules.json"), "claude-code-scheduler")));
+      all.push(...(await jsonEntries(path.join(ws, ".claude", "scheduled_tasks.json"), "claude-code-session")));
+      all.push(...(await jsonEntries(path.join(ws, ".claude", "schedules.json"), "claude-code-scheduler")));
     }
   }
-  if (opts.scanClaudeCode) all.push(...(await jsonTasks(path.join(claudeDir, "schedules.json"), "claude-code-scheduler")));
+  if (opts.scanClaudeCode) all.push(...(await jsonEntries(path.join(claudeDir, "schedules.json"), "claude-code-scheduler")));
   if (opts.scanClaudeDesktop) all.push(...(await claudeDesktopTasks(claudeDir)));
   return all;
 }

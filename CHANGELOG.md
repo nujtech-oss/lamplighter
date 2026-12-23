@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.0 - 2026-12-23
+
+- Home: one page with what needs review, the last 14 days of runs, and every loop with its state, next run and spend against its weekly limit. A loop that can't run comes first and says why. Open it from the house icon in the Loops view.
+- Hand over at a usage limit: list other agents under `fallback` ("At its usage limit" in the form). When the first agent stops on its usage limit, the next one continues in the same working copy, and the run page names both. Without a fallback, the run fails as before.
+- Open pull request, from the run page: pushes the run's branch and opens a pull request with the agent's summary and the check results. It uses the GitHub CLI; without it, GitHub's own page opens in the browser with the branches chosen.
+- Import: turn a claude-code-scheduler task, a Claude Code or Claude Desktop task, or an exported VS Code automation into a loop, from the editor or with `lamp import`. Imported loops start paused, and the original is not changed, so turn it off before you resume the loop.
+- Clean-up of old working copies. The settings `worktree.cleanupOnMerge` and `worktree.cleanupAfterDays` were accepted before but did nothing. **They now work, and are on by default.** With the scheduler on, a copy is removed once its branch is merged (squash merges included; the local branch goes too) or 14 days after its run (the branch stays). A copy with uncommitted work is never removed. Set `cleanupOnMerge: false` and `cleanupAfterDays: 0` to keep everything. "Clean up working copies" and `lamp cleanup --dry-run` show what would go.
+- `lamp doctor` checks the agents and their versions, git, the GitHub CLI, the scheduler and every registered loop, and says how to fix what it finds. It names API key variables that are set and never prints their values.
+- The Loops view now lists claude-code-scheduler tasks in the format its current version writes.
+- Secrets are now scrubbed from the text of pull requests that a loop opens by itself, as they already were from the run log.
+- `lamp unregister` works for a repo that no longer exists.
+
 ## 0.2.0 - 2026-12-23
 
 - Live view: Run now opens the run's page, which shows each step as the agent takes it. When the run ends, the same page becomes the result, with the steps kept under "What the agent did". Setting `lamplighter.openLiveView` turns the automatic opening off.

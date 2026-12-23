@@ -8,7 +8,7 @@ import type { AgentId, AgentPermissions, Billing, CompactionLevel, LoopDefinitio
 
 const AGENTS: readonly AgentId[] = ["claude-code", "codex", "copilot", "cursor"];
 const COMPACTION: readonly CompactionLevel[] = ["early", "default", "late", "off"];
-const BILLING: readonly Billing[] = ["subscription", "api-key"];
+const BILLING: readonly Billing[] = ["auto", "subscription", "api-key"];
 const PERMISSIONS: readonly AgentPermissions[] = ["read-only", "edit", "full"];
 
 export const DEFAULT_BRANCH_TEMPLATE = "agent/{loop}/{date}-{id}";
@@ -109,7 +109,7 @@ export function parseLoopFile(text: string, fallbackName = ""): ParseResult {
     model: str(raw.model, ""),
     permissions: oneOf(raw.permissions, PERMISSIONS, "edit", "permissions", errors),
     allowCommands: strList(raw.allowCommands),
-    billing: oneOf(raw.billing, BILLING, "subscription", "billing", errors),
+    billing: oneOf(raw.billing, BILLING, "auto", "billing", errors),
     compaction: oneOf(raw.compaction, COMPACTION, "default", "compaction", errors),
     baseBranch: str(raw.baseBranch, "main"),
     branchTemplate,

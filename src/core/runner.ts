@@ -1,18 +1,21 @@
 // Copyright 2026 Nujtech
 // SPDX-License-Identifier: Apache-2.0
 
-import { execFile } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
-import { buildInvocation, composePrompt, parseClaudeResult, type AgentOutcome } from "./agents";
+import { StringDecoder } from "node:string_decoder";
+import { buildInvocation, composePrompt, parseOutcome, type AgentOutcome } from "./agents";
 import { renderBranchName } from "./branchName";
 import { resolveCommand, widenedPath } from "./agentPath";
-import { addWorktree, baseMoved, conflictCheck, git, removeWorktree, runDiff } from "./git";
-import { blocks, checkPackages, gitActionAllowed, preRunChecks, registryExists, scanDiffForSecrets, summarizeGuards, type ExistsFn } from "./guards";
+import { addWorktree, applyBranch, baseMoved, conflictCheck, git, removeWorktree, runDiff } from "./git";
+import { addedLines, blocks, checkPackages, gitActionAllowed, preRunChecks, registryExists, scanDiffForSecrets, summarizeGuards, type ExistsFn } from "./guards";
+import { LineBuffer, parseLive, type LiveStep } from "./liveLog";
 import { parseLoopFile } from "./loopFile";
 import { preflight } from "./preflight";
 import { newRunId, scrubText, sha256, type RunLog } from "./runLog";
 import type { GuardCheckId, GuardFinding, LoopDefinition, RunRecord } from "./types";
+import { fmtTokens, UsageMeter } from "./usage";
 
 export interface ExecResult {
   code: number;
@@ -21,25 +24,90 @@ export interface ExecResult {
   timedOut: boolean;
 }
 
-export type ExecFn = (command: string, args: string[], opts: { cwd: string; env: Record<string, string>; timeoutMs: number }) => Promise<ExecResult>;
+export interface ExecOptions {
+  cwd: string;
+  env: Record<string, string>;
+  timeoutMs: number;
+  /** Inherited variables to leave out. */
+  unsetEnv?: string[];
+  /** Output as it arrives, whole characters only. */
+  onOutput?: (chunk: string, stream: "stdout" | "stderr") => void;
+  /** Aborting ends the process and everything it started. */
+  signal?: AbortSignal;
+}
+
+export type ExecFn = (command: string, args: string[], opts: ExecOptions) => Promise<ExecResult>;
+
+/** End a process and the commands it started, so a stopped agent does not leave its test run behind. */
+function killTree(child: ChildProcess, signal: NodeJS.Signals): void {
+  if (!child.pid) return;
+  if (process.platform === "win32") {
+    execFile("taskkill", ["/pid", String(child.pid), "/T", "/F"], () => undefined);
+    return;
+  }
+  try {
+    process.kill(-child.pid, signal);
+  } catch {
+    child.kill(signal);
+  }
+}
+
+const MAX_OUTPUT = 64 * 1024 * 1024;
 
 /** Real process runner: no shell, inherited environment plus the loop's variables. */
 export const execAgent: ExecFn = (command, args, opts) =>
   new Promise((resolve) => {
-    execFile(
-      command,
-      args,
-      { cwd: opts.cwd, env: { ...process.env, PATH: widenedPath(), ...opts.env }, timeout: opts.timeoutMs, maxBuffer: 64 * 1024 * 1024, killSignal: "SIGTERM" },
-      (err, stdout, stderr) => {
-        const e = err as (Error & { code?: unknown; killed?: boolean; signal?: string }) | null;
-        resolve({
-          code: !e ? 0 : typeof e.code === "number" ? e.code : 127,
-          stdout: String(stdout),
-          stderr: String(stderr || (e && e.code === "ENOENT" ? `${command}: command not found` : e && typeof e.code === "string" ? `${command}: ${e.code}` : "")),
-          timedOut: !!e?.killed && e.signal === "SIGTERM",
-        });
-      },
+    const env: NodeJS.ProcessEnv = { ...process.env, PATH: widenedPath() };
+    // Windows variable names ignore case.
+    const unset = new Set((opts.unsetEnv ?? []).map((k) => k.toUpperCase()));
+    for (const k of Object.keys(env)) if (unset.has(k.toUpperCase())) delete env[k];
+    Object.assign(env, opts.env);
+
+    const text = { stdout: "", stderr: "" };
+    let timedOut = false;
+    let settled = false;
+    const timers: NodeJS.Timeout[] = [];
+    const done = (r: ExecResult) => {
+      if (settled) return;
+      settled = true;
+      for (const t of timers) clearTimeout(t);
+      opts.signal?.removeEventListener("abort", stop);
+      resolve(r);
+    };
+    let child: ChildProcess;
+    const stop = () => {
+      killTree(child, "SIGTERM");
+      timers.push(setTimeout(() => killTree(child, "SIGKILL"), 10_000));
+    };
+    try {
+      // Its own process group (not on Windows), so stopping it also stops what it started.
+      child = spawn(command, args, { cwd: opts.cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32", windowsHide: true });
+    } catch (e) {
+      return resolve({ code: 127, stdout: "", stderr: `${command}: ${(e as Error).message}`, timedOut: false });
+    }
+    timers.push(
+      setTimeout(() => {
+        timedOut = true;
+        stop();
+      }, opts.timeoutMs),
     );
+    if (opts.signal?.aborted) stop();
+    else opts.signal?.addEventListener("abort", stop, { once: true });
+
+    const read = (stream: "stdout" | "stderr") => {
+      const decoder = new StringDecoder("utf8");
+      child[stream]?.on("data", (b: Buffer) => {
+        const c = decoder.write(b);
+        if (text[stream].length < MAX_OUTPUT) text[stream] += c;
+        opts.onOutput?.(c, stream);
+      });
+    };
+    read("stdout");
+    read("stderr");
+    child.on("error", (e: NodeJS.ErrnoException) => done({ code: 127, ...text, stderr: e.code === "ENOENT" ? `${command}: command not found` : `${command}: ${e.message}`, timedOut: false }));
+    child.on("close", (code) => done({ code: code ?? 143, ...text, timedOut }));
+    // A background process the agent left running can hold the pipes open after the agent itself has exited.
+    child.on("exit", (code) => timers.push(setTimeout(() => done({ code: code ?? 143, ...text, timedOut }), 5_000)));
   });
 
 export interface RunOptions {
@@ -55,10 +123,18 @@ export interface RunOptions {
   timeoutMs?: number;
   /** Ticket id for the `{ticket}` branch placeholder. */
   ticket?: string;
-  /** Extra text for a follow-up run, such as the files that conflicted last time. */
-  followUp?: string;
+  /** The held run whose conflicts this run should resolve. */
+  fixOf?: RunRecord;
   /** Finds the agent CLI. Defaults to a PATH-and-known-folders search; tests pass their own. */
   resolveCommand?: (command: string) => Promise<string | undefined>;
+  /** Environment the agent will inherit, to spot API keys. */
+  env?: NodeJS.ProcessEnv;
+  /** Aborting stops the run the way the Stop button does (Ctrl+C in `lamp run`). */
+  signal?: AbortSignal;
+  /** Each step the agent takes, as it happens. */
+  onStep?: (step: LiveStep) => void;
+  /** How often to look for a stop request. */
+  stopPollMs?: number;
 }
 
 async function exists(p: string): Promise<boolean> {
@@ -76,12 +152,7 @@ async function hasRef(root: string, ref: string): Promise<boolean> {
 
 function outcomeFor(loop: LoopDefinition, r: ExecResult): AgentOutcome {
   if (r.timedOut) return { ok: false, usageLimit: false, message: "timed out" };
-  if (loop.agent === "claude-code") {
-    const o = parseClaudeResult(r.stdout, r.code);
-    const err = r.stderr.trim().split("\n").filter(Boolean).at(-1);
-    return !o.ok && /printed nothing/.test(o.message) && err ? { ...o, message: `the agent stopped with an error (exit ${r.code}): ${err.slice(0, 300)}` } : o;
-  }
-  return { ok: r.code === 0, usageLimit: false, message: r.code === 0 ? "done" : (r.stderr.trim() || `exit ${r.code}`).slice(0, 500) };
+  return parseOutcome(loop.agent, r.stdout, r.stderr, r.code);
 }
 
 /** Remove a run's worktree and branch. False when either is still there, so the record keeps pointing at it. */
@@ -92,6 +163,35 @@ async function removeEmptyCopy(root: string, wtPath: string, branch: string): Pr
     return false;
   }
   return (await git(root, ["branch", "-D", branch])).code === 0;
+}
+
+/** Where each branch of the remote was last seen, by ref name. */
+async function remoteTips(cwd: string, remote: string): Promise<Map<string, string>> {
+  const r = await git(cwd, ["for-each-ref", "--format=%(objectname) %(refname)", `refs/remotes/${remote}/`]);
+  return new Map(r.stdout.split("\n").filter(Boolean).map((l) => [l.slice(l.indexOf(" ") + 1).trim(), l.slice(0, l.indexOf(" "))]));
+}
+
+/**
+ * Git work the agent did itself, which Lamplighter should have been first to check. Commits stay on the run's
+ * branch and are still scanned, so they are noted; a push has already left the computer, so it holds the run.
+ * A push counts whatever branch it went to. Git records a push and a fetch differently in the ref's log, so a
+ * colleague's work that was only fetched during the run is not mistaken for one.
+ */
+async function agentGitFindings(cwd: string, startCommit: string, branch: string, remote: string, before: Map<string, string>): Promise<GuardFinding[]> {
+  const out: GuardFinding[] = [];
+  const count = async (...not: string[]) => Number((await git(cwd, ["rev-list", "--count", "HEAD", ...not.map((c) => `^${c}`)])).stdout.trim());
+  const n = await count(startCommit);
+  if (n > 0) out.push({ guard: "git-permission", severity: "warn", message: `the agent made ${n} commit${n === 1 ? "" : "s"} itself; the changes were checked all the same` });
+  const own = `refs/remotes/${remote}/${branch}`;
+  for (const [ref, tip] of await remoteTips(cwd, remote)) {
+    if (before.get(ref) === tip) continue;
+    const pushed = /update by push/.test((await git(cwd, ["reflog", "show", "-1", "--format=%gs", ref])).stdout);
+    // On another branch, only this run's own commits count: someone may be pushing from the same repo meanwhile.
+    if (ref === own ? pushed || !before.has(ref) : pushed && n > 0 && (await count(startCommit, tip)) < n) {
+      out.push({ guard: "git-permission", severity: "block", message: `the agent pushed to ${ref.slice(`refs/remotes/${remote}/`.length)} itself, before any safety check` });
+    }
+  }
+  return out;
 }
 
 /**
@@ -112,7 +212,7 @@ export async function runLoop(opts: RunOptions): Promise<RunRecord> {
     return rec;
   }
   const loop = parsed.loop;
-  const base: RunRecord = { id, loop: loop.name, agent: loop.agent, startedAt: now.toISOString(), status: "running" };
+  const base: RunRecord = { id, loop: loop.name, agent: loop.agent, startedAt: now.toISOString(), status: "running", runnerPid: process.pid };
   // What the run page shows for every check, passes included.
   const reached = new Set<GuardCheckId>();
   let noChanges = false;
@@ -121,6 +221,7 @@ export async function runLoop(opts: RunOptions): Promise<RunRecord> {
     const guardResults = summarizeGuards(loop, reached, noChanges, over.guardFindings ?? [], pre);
     const rec: RunRecord = { ...base, finishedAt: new Date().toISOString(), guardResults, ...over };
     await opts.log.append(rec);
+    await opts.log.clearStop(id);
     return rec;
   };
 
@@ -132,7 +233,9 @@ export async function runLoop(opts: RunOptions): Promise<RunRecord> {
     return finish({ repoRoot: opts.repoRoot, status: "failed", reason: blocking.map((i) => (i.fix ? `${i.message} ${i.fix}` : i.message)).join(" ") });
   }
 
-  // 1. Should this fire start at all?
+  // 1. Should this fire start at all? A run cut off by a restart must not count as "still going".
+  await opts.log.closeStale(now);
+  await opts.log.pruneSteps(now);
   pre = preRunChecks(loop, await opts.log.recent(), now);
   reached.add("limits");
   if (blocks(pre)) return finish({ status: "skipped", reason: pre.map((f) => f.message).join("; "), guardFindings: pre });
@@ -166,20 +269,93 @@ export async function runLoop(opts: RunOptions): Promise<RunRecord> {
   base.startCommit = startCommit;
   base.branch = branch;
   base.worktree = cwd;
+  // Logged again now that the branch is known, so a run that is cut off can still be found and cleaned up.
+  await opts.log.append(base);
+  const tipsBefore = await remoteTips(cwd, remote);
 
   // 4. Prompt with project instructions.
   const instrPath = path.isAbsolute(loop.instructionsFile) ? loop.instructionsFile : path.join(cwd, loop.instructionsFile);
   const instructions = (await exists(instrPath)) ? await fs.readFile(instrPath, "utf8") : "";
   if (!instructions && loop.instructionsFile) findings.push({ guard: "budget", severity: "warn", message: `instructions file ${loop.instructionsFile} not found` });
-  const prompt = composePrompt(loop, instructions) + (opts.followUp ? `\n\n---\n\n${opts.followUp}` : "");
-  const inv = buildInvocation(loop, prompt);
+  let prompt = composePrompt(loop, instructions);
+  if (opts.fixOf) {
+    // The agent may not merge or rebase, so the earlier work is brought over here, conflict markers included.
+    const from = opts.fixOf.branch;
+    const applied = loop.worktree.enabled && !!from && (await hasRef(cwd, `refs/heads/${from}`)) && (await applyBranch(cwd, from));
+    if (!applied) findings.push({ guard: "conflict", severity: "warn", message: `could not bring over the earlier changes${from ? ` from ${from}` : ""}; the agent starts from the base branch` });
+    prompt += `\n\n---\n\n${conflictFollowUp(opts.fixOf, applied) ?? ""}`;
+  }
+  const inv = buildInvocation(loop, prompt, opts.env ?? process.env);
   for (const u of inv.unsupported) findings.push({ guard: "budget", severity: "warn", message: u });
 
-  // 5. Run the agent.
+  // 5. Run the agent, showing its steps as they happen. It ends early on a stop request or at the token cap.
   const command = (await resolver(inv.command)) ?? inv.command;
-  const result = await exec(command, inv.args, { cwd, env: inv.env, timeoutMs: opts.timeoutMs ?? 60 * 60 * 1000 });
-  const outcome = outcomeFor(loop, result);
-  const usage = { inputTokens: outcome.inputTokens, outputTokens: outcome.outputTokens, costUsd: outcome.costUsd };
+  const cap = loop.budget.maxTokensPerRun;
+  const meter = new UsageMeter();
+  const abort = new AbortController();
+  let stopped: RunRecord["stopped"];
+  let atStop = 0;
+  const stop = (why: NonNullable<RunRecord["stopped"]>) => {
+    if (stopped) return;
+    stopped = why;
+    atStop = meter.counted;
+    abort.abort();
+  };
+  let writing: Promise<void> = Promise.resolve();
+  const show = (line: string) => {
+    // Scrubbed before it is shortened: a key cut in half would no longer be recognised.
+    const steps = parseLive(scrubText(line));
+    if (!steps.length) return;
+    for (const st of steps) opts.onStep?.(st);
+    writing = writing.then(() => opts.log.appendSteps(id, steps)).catch(() => undefined);
+  };
+  const lines = { stdout: new LineBuffer(show), stderr: new LineBuffer(show) };
+  const onSignal = () => stop("user");
+  if (opts.signal?.aborted) onSignal();
+  opts.signal?.addEventListener("abort", onSignal, { once: true });
+  const poll = setInterval(() => void opts.log.stopRequested(id).then((yes) => yes && stop("user")), opts.stopPollMs ?? 500);
+  let result: ExecResult;
+  try {
+    if (stopped) result = { code: 143, stdout: "", stderr: "", timedOut: false };
+    else result = await exec(command, inv.args, {
+      cwd,
+      env: inv.env,
+      unsetEnv: inv.unsetEnv,
+      timeoutMs: opts.timeoutMs ?? 60 * 60 * 1000,
+      signal: abort.signal,
+      onOutput: (chunk, stream) => {
+        lines[stream].feed(chunk);
+        if (stream !== "stdout") return;
+        meter.feed(chunk);
+        // Once the agent has reported its result there is nothing left to stop.
+        if (cap > 0 && !meter.finished && meter.counted > cap) stop("token-cap");
+      },
+    });
+  } finally {
+    clearInterval(poll);
+    opts.signal?.removeEventListener("abort", onSignal);
+  }
+  lines.stdout.flush();
+  lines.stderr.flush();
+  meter.flush();
+  await writing;
+
+  const outcome: AgentOutcome =
+    stopped === "user"
+      ? { ok: false, usageLimit: false, message: "stopped by you" }
+      : stopped === "token-cap"
+        ? { ok: false, usageLimit: false, message: `stopped at about ${fmtTokens(atStop)} tokens: over this loop's limit of ${fmtTokens(cap)} a run` }
+        : outcomeFor(loop, result);
+  // A run that ended early never printed its totals; use what was counted on the way.
+  const counted = meter.usage;
+  outcome.inputTokens ??= counted.inputTokens || undefined;
+  outcome.outputTokens ??= counted.outputTokens || undefined;
+  outcome.cachedTokens ??= counted.cachedTokens || undefined;
+  outcome.costUsd ??= counted.costUsd;
+  const total = (outcome.inputTokens ?? 0) + (outcome.outputTokens ?? 0);
+  if (cap > 0 && !stopped && total > cap) findings.push({ guard: "budget", severity: "warn", message: `used ${fmtTokens(total)} tokens, over this loop's limit of ${fmtTokens(cap)} a run; it was only known at the end` });
+  if (loop.worktree.enabled) findings.push(...(await agentGitFindings(cwd, startCommit, branch, remote, tipsBefore)));
+  const usage = { inputTokens: outcome.inputTokens, outputTokens: outcome.outputTokens, cachedTokens: outcome.cachedTokens, costUsd: outcome.costUsd, premiumRequests: outcome.premiumRequests, stopped };
   const errorOutput = result.stderr.trim() ? scrubText(result.stderr.trim().split("\n").slice(-20).join("\n")).slice(0, 4000) : undefined;
   const common = { branch, worktree: cwd, exitCode: result.code, instructionsHash: instructions ? sha256(instructions) : undefined, summary: outcome.ok ? scrubText(outcome.message).slice(0, 4000) : undefined, ...usage };
   if (!outcome.ok) {
@@ -200,6 +376,11 @@ export async function runLoop(opts: RunOptions): Promise<RunRecord> {
     const gone = loop.worktree.enabled && cwd !== opts.repoRoot && (await removeEmptyCopy(opts.repoRoot, cwd, branch)) ? { branch: undefined, worktree: undefined } : {};
     return finish({ ...common, ...gone, filesChanged: 0, status: "succeeded", reason: "the agent finished and changed no files", guardFindings: findings });
   }
+  if (opts.fixOf) {
+    const left = [...new Set(addedLines(diff).filter((l) => /^(<{7}|>{7}) /.test(l.text)).map((l) => l.file))];
+    findings.push(...left.map((file) => ({ guard: "conflict" as const, severity: "block" as const, file, message: "still has conflict markers" })));
+    if (left.length) reached.add("conflict");
+  }
   if (loop.guards.secretScan) {
     findings.push(...scanDiffForSecrets(diff));
     reached.add("secret");
@@ -210,7 +391,8 @@ export async function runLoop(opts: RunOptions): Promise<RunRecord> {
   }
   if (blocks(findings)) {
     // Keep the work for a human to look at; nothing is committed or pushed.
-    return finish({ ...common, filesChanged, status: "held", reason: "a guard blocked the changes; nothing was committed", guardFindings: findings });
+    const pushed = findings.some((f) => f.guard === "git-permission" && f.severity === "block");
+    return finish({ ...common, filesChanged, status: "held", reason: pushed ? "the agent pushed its work itself, before the safety checks; look at it before anyone merges it" : "a guard blocked the changes; nothing was committed", guardFindings: findings });
   }
 
   // 7. Git, by Lamplighter, only as far as the loop allows.
@@ -218,7 +400,9 @@ export async function runLoop(opts: RunOptions): Promise<RunRecord> {
   if (commitBlock) return finish({ ...common, filesChanged, status: "succeeded", reason: `changes left uncommitted: ${commitBlock.message}`, guardFindings: findings });
   await git(cwd, ["add", "--all"]);
   // The repo's own commit hooks run as usual; Lamplighter never bypasses them.
-  const commit = await git(cwd, ["commit", "-m", `chore(lamplighter): ${loop.name} run ${id}`]);
+  // An agent that committed its own work leaves nothing to add.
+  const nothing = (await git(cwd, ["diff", "--cached", "--quiet"])).code === 0;
+  const commit = nothing ? { code: 0, stderr: "" } : await git(cwd, ["commit", "-m", `chore(lamplighter): ${loop.name} run ${id}`]);
   if (commit.code !== 0) return finish({ ...common, filesChanged, status: "failed", reason: `commit failed: ${commit.stderr.trim()}`, guardFindings: findings });
 
   if (loop.guards.conflictCheck) {
@@ -245,9 +429,16 @@ export async function runLoop(opts: RunOptions): Promise<RunRecord> {
   return finish({ ...common, filesChanged, status: "succeeded", reason: "pushed", guardFindings: findings });
 }
 
-/** Text for a "fix conflict" follow-up run, built from a held run's findings. */
-export function conflictFollowUp(rec: RunRecord): string | undefined {
+/**
+ * Text for a "fix conflict" follow-up run, built from a held run's findings. `applied` means the earlier
+ * changes are already in the working tree, with conflict markers where they clash with the base branch.
+ */
+export function conflictFollowUp(rec: RunRecord, applied = false): string | undefined {
   const files = (rec.guardFindings ?? []).filter((f) => f.guard === "conflict" && f.severity === "block" && f.file).map((f) => `- ${f.file} (${f.message})`);
   if (!files.length) return undefined;
-  return `Follow-up: the previous run on branch ${rec.branch ?? "(unknown)"} would conflict when merged. Rebase your work onto the latest base branch and resolve these files, keeping both sides' intent:\n${[...new Set(files)].join("\n")}`;
+  const list = [...new Set(files)].join("\n");
+  const branch = rec.branch ?? "(unknown)";
+  return applied
+    ? `Follow-up: this run finishes the earlier one on branch ${branch}, whose changes conflict when merged. Those changes are already in your working tree, on top of the latest base branch. Files that clash with it have conflict markers (<<<<<<<, =======, >>>>>>>).\nResolve these files by editing them, keeping both sides' intent, and remove every marker:\n${list}\nIf a file has no markers, it conflicts with the branch named next to it: read that version with git show <branch>:<file> and make the two fit together. Do not start the task over.`
+    : `Follow-up: the previous run on branch ${branch} would conflict when merged. Redo its changes on top of the latest base branch, and make these files fit with it, keeping both sides' intent:\n${list}`;
 }

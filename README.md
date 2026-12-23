@@ -29,6 +29,7 @@ Lamplighter works with Claude Code, with early support for Codex, Copilot CLI an
 - **Safe to leave running.** Every change an agent makes goes through a secret scan, a check that new packages really exist, and a merge-conflict dry run before anything is committed or pushed. A run that fails a check is held for you, not pushed.
 - **Any agent you already use.** Claude Code, Codex, Copilot CLI or Cursor CLI, with your own accounts. Switch a loop to another agent with one setting. Claude Code is the tested one; the other three are early, so please report what breaks.
 - **Spend you decide.** Each loop has its own runs-per-day and dollars-per-week limit, and can skip the provider's busy hours. The dollar limit needs the cost the agent reports, which today means Claude Code; the runs-per-day limit works with every agent.
+- **Watch it, or stop it.** See each step as the agent takes it, and stop a run with one click. A token limit can stop a Claude Code run that gets out of hand.
 - **Review in the morning, inside VS Code.** Runs that need you collect in an inbox with a count on the Lamplighter icon. Open one to see the agent's summary, each check's result and a diff for every file, then push, keep or discard.
 - **Your machine, your repo.** Each run works in its own copy of the repo (a git worktree), so your files are never touched. Loops are Markdown files you can review and commit.
 
@@ -38,7 +39,7 @@ Lamplighter works with Claude Code, with early support for Codex, Copilot CLI an
 |---|---|---|
 | Agents | Claude Code; early support for Codex, Copilot CLI and Cursor CLI | That vendor's agent only |
 | Where it runs | Your machine, a fresh worktree per run | Often the vendor's cloud |
-| Spend control | Runs per day, per loop; dollars per week with Claude Code | Plan or account limits |
+| Spend control | Runs per day, per loop; dollars per week and tokens per run with Claude Code | Plan or account limits |
 | Before anything is pushed | Secret scan, package check, merge-conflict dry run | Varies by vendor |
 | Review | An inbox in VS Code: diff, push, keep or discard | The vendor's app or web page |
 | Price | Free, Apache-2.0 | Part of the vendor's plan |
@@ -88,6 +89,12 @@ Open **Get started with Lamplighter** from the Welcome page, or the **Get starte
 
 The task, schedule, agent, safety checks and limits are on one page. Branches, the worktree, busy hours and compaction are under **Advanced**. Changes save to the loop file as you go; **Open as text** in the title bar shows the file itself.
 
+## Live view
+
+![A run in progress: each step the agent takes, with a Stop button](images/screens/live-run.png)
+
+**Run now** opens the run's page and shows each step as it happens. **Stop** ends the agent and everything it started; what it changed so far stays in its own working copy for you to keep or discard. You can close the page and keep working, and the run goes on.
+
 ## Run details
 
 ![A run with its summary, every safety check and the changed files](images/screens/run-details.png)
@@ -107,7 +114,7 @@ agent: claude-code           # claude-code | codex | copilot | cursor
 compaction: early            # early | default | late | off
 branch: "agent/{loop}/{date}-{id}"
 git: { commit: true, push: false, openPr: false }
-budget: { maxRunsPerDay: 1, maxUsdPerWeek: 3, skipPeakHours: true }
+budget: { maxRunsPerDay: 1, maxUsdPerWeek: 3, skipPeakHours: true, maxTokensPerRun: 0 }   # 0 = no limit
 guards: { secretScan: true, packageCheck: true, conflictCheck: true }
 instructions: .lamplighter/instructions.md
 ---
@@ -124,6 +131,7 @@ lamp register              # let the scheduler run this repo's loops
 lamp install               # one per-minute OS job: launchd, systemd or Task Scheduler
 lamp run nightly-tests     # run a loop now, with every check
 lamp runs                  # recent runs, status and cost
+lamp stop <run-id>         # stop a run in progress
 lamp fix <run-id>          # follow-up run that resolves a held run's conflicts
 lamp list                  # every scheduled agent task Lamplighter can find
 ```
@@ -135,14 +143,22 @@ Lamplighter also lists the scheduled tasks you already have elsewhere (Claude De
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `lamplighter.openLoopsIn` | `form` | Open loop files in the form or as text. |
+| `lamplighter.openLiveView` | on | Open the live page when you press Run now. |
 | `lamplighter.notifications` | `needsReview` | `needsReview`: notify when a background run fails, is held or has changes to review. `all`: every finished run. `off`: none. |
 | `lamplighter.scanClaudeDesktop` | on | List Claude Desktop local scheduled tasks. |
 | `lamplighter.scanClaudeCode` | on | List Claude Code session tasks and claude-code-scheduler files. |
 | `lamplighter.scanVSCodeAutomations` | on | List exported VS Code automations. |
 
+## Git and the agent
+
+Lamplighter does the git work, not the agent, so your push and branch settings hold. With Claude Code and Copilot CLI, commands such as `git commit`, `git push`, `git merge` and `git reset` are denied, even with full access. Codex and Cursor have no such rule, so Lamplighter looks for the agent's own commits and pushes after the run, and holds the run if it finds a push. These rules stop mistakes; they are not a sandbox. An agent with full access can run any program, so use that only in repos and on machines you trust it with.
+
 ## Privacy and costs
 
 Lamplighter sends no telemetry. Loops, run logs and settings stay on your machine (`~/.lamplighter`), and secrets are scrubbed from the run log. Loops run with your own agent accounts, so their usage and costs are yours; set the limits in each loop to cap them.
+
+- **Tokens per run** counts input and output, without cached tokens. The count during a run is an estimate and is checked after each step, so a run can end somewhat over the limit. Claude Code uses 25,000 to 40,000 tokens before it starts on the task, so limits under 50,000 stop most runs early.
+- **An API key on your computer** (for example `ANTHROPIC_API_KEY`) can make an agent charge that key instead of your plan. The run page tells you when one is set. **Use my plan only**, under Advanced, hides it from the agent.
 
 ## Contributing
 

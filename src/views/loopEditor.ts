@@ -246,7 +246,8 @@ function render() {
       sw('g2','Block packages that do not exist',L.guards.packageCheck)+
       sw('g3','Check for merge conflicts before pushing',L.guards.conflictCheck)+'</div>'+
     '<label>Runs per day</label><div><input type="number" id="mpd" min="0" value="'+L.budget.maxRunsPerDay+'"></div>'+
-    '<label>Spend per week</label><div class="row"><span>$</span><input type="number" id="usd" min="0" step="1" value="'+L.budget.maxUsdPerWeek+'"><span class="sub">0 means no cap</span></div>'+
+    '<label>Spend per week</label><div class="row"><span>$</span><input type="number" id="usd" min="0" step="1" value="'+L.budget.maxUsdPerWeek+'"><span class="sub">0 means no limit</span></div>'+
+    '<label>Tokens per run</label><div><div class="row"><input type="number" id="tok" min="0" step="10000" value="'+L.budget.maxTokensPerRun+'"><span class="sub">0 means no limit</span></div><div class="help">'+(L.agent === 'claude-code' ? 'Stops the agent part-way and keeps its unfinished work for you. Claude Code uses 25,000 to 40,000 before it starts on the task.' : 'This agent reports tokens only at the end, so going over is noted after the run, not stopped.')+'</div></div>'+
     '<label>After a run</label><div style="display:flex;flex-direction:column;gap:8px">'+
       sw('gc','Commit the changes',L.git.commit)+
       sw('gp','Push the branch',L.git.push,'',!L.git.commit)+
@@ -260,6 +261,7 @@ function render() {
     '<label>Never write to</label><div><input type="text" id="prot" class="mono" value="'+esc(L.git.protectedBranches.join(", "))+'"></div>'+
     '<label>Stop after</label><div class="row"><input type="date" id="end" value="'+esc(L.endDate)+'" style="width:170px"><span class="help">Optional last day.</span></div>'+
     '<label></label><div>'+sw('peak','Skip the provider\\'s busy hours',L.budget.skipPeakHours)+'</div>'+
+    '<label></label><div>'+sw('plan','Use my plan only',L.billing==='subscription','Ignores API keys set on this computer, so a run is never billed by the token.')+'</div>'+
     '<label>Context compaction</label><div class="row"><select id="comp">'+[["early","Early (saves tokens)"],["default","Default"],["late","Late"],["off","Off"]].map(([v,l])=>opt(v,l,L.compaction)).join('')+'</select></div>'+
   '</div></details>'+
   '<div class="footer">Saved to <span class="mono">'+esc(S.file)+'</span> as you go · Lamplighter, powered by Nujtech</div>';
@@ -286,7 +288,8 @@ function render() {
   text("prot", (v) => set(["git","protectedBranches"], v.split(",").map((s) => s.trim()).filter(Boolean)));
   text("cmds", (v) => { const l = v.split("\\n").map((s) => s.trim()).filter(Boolean); set(["allowCommands"], l.length ? l : undefined); }, 900);
   const num = (id, path) => text(id, (v) => v !== "" && set(path, Math.max(0, Number(v))));
-  num("mpd", ["budget","maxRunsPerDay"]); num("usd", ["budget","maxUsdPerWeek"]);
+  num("mpd", ["budget","maxRunsPerDay"]); num("usd", ["budget","maxUsdPerWeek"]); num("tok", ["budget","maxTokensPerRun"]);
+  $("#plan").onchange = (e) => set(["billing"], e.target.checked ? "subscription" : undefined);
   $("#end").onchange = (e) => set(["endDate"], e.target.value || undefined);
   const sch = () => set(["schedule"], scheduleNow());
   $("#sk").onchange = () => {

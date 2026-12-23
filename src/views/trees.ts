@@ -184,13 +184,13 @@ export class RunsTree implements vscode.TreeDataProvider<RunNode> {
     const cost = r.costUsd !== undefined ? ` · $${r.costUsd.toFixed(2)}` : "";
     const archived = this.hidden.has(r.id);
     const review = needsReview(r, this.hidden, this.seen);
-    const what = r.resolution ?? (r.status === "succeeded" && (r.filesChanged ?? 0) > 0 ? `${r.filesChanged} file${r.filesChanged === 1 ? "" : "s"} to review` : r.status);
+    const what = r.resolution ?? (r.status === "succeeded" && (r.filesChanged ?? 0) > 0 ? `${r.filesChanged} file${r.filesChanged === 1 ? "" : "s"} to review` : r.stopped ? "stopped" : r.status);
     // Review rows carry the day, since they are not under a day heading.
     const when = review ? new Date(r.startedAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : time;
     item.description = `${what} · ${when}${cost}${archived ? " · archived" : ""}`;
     item.command = { command: "lamplighter.openRun", title: "Open run", arguments: [r] };
     item.contextValue = archived ? "run.archived" : r.status === "running" ? "run.running" : "run";
-    item.iconPath = new vscode.ThemeIcon(STATUS_ICON[r.status], review ? new vscode.ThemeColor(r.status === "failed" ? "errorForeground" : "editorWarning.foreground") : undefined);
+    item.iconPath = new vscode.ThemeIcon(r.stopped ? "debug-stop" : STATUS_ICON[r.status], review ? new vscode.ThemeColor(r.status === "failed" && !r.stopped ? "errorForeground" : "editorWarning.foreground") : undefined);
     const lines = [
       `**${r.loop}** (${r.agent}) ${r.status}${r.resolution ? `, ${r.resolution}` : ""}`,
       new Date(r.startedAt).toLocaleString(),

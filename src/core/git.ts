@@ -84,6 +84,18 @@ export async function removeWorktree(root: string, wtPath: string): Promise<void
   await ok(root, ["worktree", "remove", "--force", wtPath]);
 }
 
+/**
+ * Bring another branch's changes into this worktree without committing: files that clash keep their conflict
+ * markers. False when git could not do it (nothing is left half-merged then).
+ */
+export async function applyBranch(wtPath: string, branch: string): Promise<boolean> {
+  const r = await git(wtPath, ["merge", "--squash", "--no-commit", branch]);
+  if (r.code !== 0 && r.code !== 1) return false;
+  // Clears the index only, including its "unmerged" entries; the files stay as merged.
+  await git(wtPath, ["reset", "--quiet"]);
+  return (await git(wtPath, ["status", "--porcelain"])).stdout.trim() !== "";
+}
+
 /** Diff of everything the run changed relative to where it started, including untracked files. */
 export async function runDiff(wtPath: string, startCommit: string): Promise<string> {
   await ok(wtPath, ["add", "--intent-to-add", "--all"]);

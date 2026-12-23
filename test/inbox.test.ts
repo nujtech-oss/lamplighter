@@ -19,6 +19,14 @@ describe("runs inbox", () => {
     expect(needsReview(run("a", { status: "skipped" }), none, none)).toBe(false);
   });
 
+  it("a stopped run needs review while its unfinished work is kept, opened or not", () => {
+    const stopped = { status: "failed", stopped: "user", reason: "stopped by you" } as const;
+    expect(needsReview(run("a", { ...stopped, worktree: "/w" }), none, new Set(["a"]))).toBe(true);
+    expect(needsReview(run("a", stopped), none, none)).toBe(false);
+    expect(needsReview(run("a", { ...stopped, worktree: "/w", resolution: "discarded" }), none, none)).toBe(false);
+    expect(runNotice(run("a", { ...stopped }))).toBe("l was stopped: stopped by you");
+  });
+
   it("puts needs-review first, then the rest by day, without repeats", () => {
     const runs = [
       run("old", { startedAt: at(10, 9) }),

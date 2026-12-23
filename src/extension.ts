@@ -18,7 +18,7 @@ import { loadRegistry, saveRegistry, SCHEDULER_MARKER } from "./core/scheduler";
 import { TEMPLATES } from "./core/templates";
 import type { InventoryEntry, RunRecord } from "./core/types";
 import { LoopEditorProvider } from "./views/loopEditor";
-import { showRun } from "./views/runPanel";
+import { showRun, type RunPanelHost } from "./views/runPanel";
 import { needsReview, newlyFinished, runNotice } from "./views/inbox";
 import { LoopsTree, runOf, RunsTree, type RunNode } from "./views/trees";
 
@@ -242,6 +242,7 @@ export function activate(context: vscode.ExtensionContext): void {
       e.cron = parseLoopFile(text, path.basename(e.file, ".loop.md")).loop?.schedule;
       await check(e.file).catch(() => undefined);
     }
+    await runLog().closeStale(new Date());
     const recent = await runLog().recent();
     loops.set(entries, issuesByFile, recent);
     lens.refresh();
@@ -258,6 +259,19 @@ export function activate(context: vscode.ExtensionContext): void {
   // ---------- actions ----------
   const latestRun = async (id: string) => (await runLog().recent()).find((r) => r.id === id);
 
+  /** Stop a run that is going. The process doing the run sees the request within a second and records the end. */
+  const stopRun = async (rec: RunRecord, ask = true) => {
+    if (ask) {
+      const ok = await vscode.window.showWarningMessage(`Stop ${rec.loop}?`, { modal: true, detail: "What the agent changed so far is kept in its working copy, not committed, for you to look at." }, "Stop");
+      if (ok !== "Stop") return;
+    }
+    await runLog().closeStale(new Date());
+    const now = await latestRun(rec.id);
+    if (now?.status === "running") await runLog().requestStop(rec.id);
+    else if (ask) void vscode.window.showInformationMessage(`${rec.loop} has already ended.`);
+    await refreshRuns();
+  };
+
   const runNow = async (file: string, extra: string[] = []) => {
     const issues = await check(file);
     const blocking = issues.filter((i) => i.level === "error");
@@ -273,16 +287,31 @@ export function activate(context: vscode.ExtensionContext): void {
     running.add(name);
     await updateStatus();
     await refreshRuns();
-    const poll = setInterval(() => void refreshRuns(), 3000);
+    const mine = async () => (await runLog().recent()).find((r) => r.loop === name && r.repoRoot === repo && Date.parse(r.startedAt) >= startedMs - 2000);
+    // The live page opens once, as soon as the agent has its working copy.
+    let opened = !cfg().get<boolean>("openLiveView", true);
+    let cancelled = false;
+    const poll = setInterval(async () => {
+      await refreshRuns();
+      const rec = opened && !cancelled ? undefined : await mine();
+      if (rec?.status !== "running") return;
+      if (cancelled) return void (await runLog().requestStop(rec.id));
+      if (opened) return;
+      opened = true;
+      await showRun(rec, runHost, { preserveFocus: true });
+    }, 1500);
     try {
       const r = await vscode.window.withProgress(
-        { location: vscode.ProgressLocation.Notification, title: `Lamplighter: ${name} is running. You can keep working.` },
-        () => callCli(["run", file, "--repo", repo, ...extra], repo),
+        { location: vscode.ProgressLocation.Notification, title: `Lamplighter: ${name} is running. You can keep working.`, cancellable: true },
+        (_p, token) => {
+          token.onCancellationRequested(() => (cancelled = true));
+          return callCli(["run", file, "--repo", repo, ...extra], repo);
+        },
       );
       const first = r.stdout.split("\n")[0] || r.stderr.trim().replace(/^lamp: /, "") || "done";
       const id = /^\S+ ([0-9a-f]{8}):/.exec(first)?.[1];
       const rec = id ? await latestRun(id) : undefined;
-      const text = rec ? `${name}: ${rec.status}${rec.reason ? `. ${rec.reason}` : ""}` : first;
+      const text = rec?.stopped === "user" ? `${name} stopped.` : rec ? `${name}: ${rec.status}${rec.reason ? `. ${rec.reason}` : ""}` : first;
       const pick = await (rec?.status === "failed" ? vscode.window.showWarningMessage(text, "View run") : vscode.window.showInformationMessage(text, "View run"));
       if (pick && rec) await vscode.commands.executeCommand("lamplighter.openRun", rec);
     } finally {
@@ -293,7 +322,14 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   };
 
-  const runHost = {
+  const runHost: RunPanelHost = {
+    log: runLog(),
+    latest: latestRun,
+    stop: (rec) => stopRun(rec),
+    ended: async (rec) => {
+      await markSeen(rec.id);
+      await refreshRuns();
+    },
     runAgain: async (rec: RunRecord) => {
       const file = entries.find((e) => e.managed && !e.archived && e.name === rec.loop)?.file;
       if (file) await runNow(file);
@@ -742,9 +778,11 @@ export function activate(context: vscode.ExtensionContext): void {
   cmd("lamplighter.openRun", async (arg: RunNode | RunRecord) => {
     const rec = runOf(arg);
     if (!rec) return;
-    await markSeen(rec.id);
     await showRun((await latestRun(rec.id)) ?? rec, runHost);
-    await refreshRuns();
+  });
+  cmd("lamplighter.stopRun", async (arg: RunNode | RunRecord) => {
+    const rec = runOf(arg);
+    if (rec) await stopRun(rec);
   });
   cmd("lamplighter.schedulerOn", () => toggleScheduler(true));
   cmd("lamplighter.schedulerOff", () => toggleScheduler(false));

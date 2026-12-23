@@ -11,6 +11,7 @@ tools/**
 images/social-preview.png
 images/lamplighter-logo*.png
 .gitignore
+.gitleaksignore
 images/nujtech-logo*.png
 SECURITY.md
 CONTRIBUTING.md

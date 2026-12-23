@@ -17,9 +17,9 @@ One file per loop: `.lamplighter/<name>.loop.md`. YAML frontmatter, then the pro
 | `endDate` | `YYYY-MM-DD` | none | Last day the loop may run |
 | `agent` | `claude-code` \| `codex` \| `copilot` \| `cursor` | `claude-code` | |
 | `model` | string | CLI default | Passed through as `--model` |
-| `permissions` | `read-only` \| `edit` \| `full` | `edit` | What the agent may do alone. Claude: `--disallowedTools Edit,Write` / `--permission-mode acceptEdits` / `--dangerously-skip-permissions`. Codex: `--sandbox read-only` / `workspace-write` / bypass. Copilot: `--allow-tool` / `--allow-all-tools`. Cursor: `--force` |
+| `permissions` | `read-only` \| `edit` \| `full` | `edit` | What the agent may do alone. Claude: `--disallowedTools Edit,Write` / `--permission-mode acceptEdits` / `--dangerously-skip-permissions`. Codex: `--sandbox read-only` / `workspace-write` / bypass. Copilot: `--allow-tool` / `--allow-all-tools`. Cursor: `--force`. Git write commands are denied at every level for Claude (`--disallowedTools`) and Copilot (`--deny-tool`) |
 | `allowCommands` | list of strings | none | Shell commands allowed without asking, by prefix (Claude `Bash(cmd:*)`, Copilot `shell(cmd)`) |
-| `billing` | `subscription` \| `api-key` | `subscription` | Reserved, no effect yet: the agent CLI uses whichever account it is signed in with (LL-12b) |
+| `billing` | `auto` \| `subscription` \| `api-key` | `auto` | `auto`: the environment is passed through, with a note on the run if the agent's API key variable is set. `subscription`: those variables are removed from the agent's environment. `api-key`: passed through, no note |
 | `compaction` | `early` \| `default` \| `late` \| `off` | `default` | Mapped per CLI; unsupported levels are reported |
 | `baseBranch` | string | `main` | |
 | `branch` | template | `agent/{loop}/{date}-{id}` | Placeholders `{loop} {date} {time} {id} {agent} {ticket}`; must include `{id}` or `{time}` |
@@ -33,7 +33,7 @@ One file per loop: `.lamplighter/<name>.loop.md`. YAML frontmatter, then the pro
 | `git.protectedBranches` | globs | `main`, `master`, `release/*` | `*` within a segment, `**` across |
 | `budget.maxRunsPerDay` | number | `24` | Skipped runs do not count |
 | `budget.maxUsdPerWeek` | number | `0` (off) | Rolling 7 days, from run records |
-| `budget.maxTokensPerRun` | number | `0` (off) | Enforced by the runner where the CLI streams usage |
+| `budget.maxTokensPerRun` | number | `0` (off) | Input plus output, cached tokens not counted. Claude Code: estimated from the stream and stopped once over. Other CLIs: noted after the run, where they report usage |
 | `budget.skipPeakHours` | bool | `false` | Anthropic: weekdays 05:00 to 11:00 Pacific |
 | `guards.secretScan` | bool | `true` | |
 | `guards.packageCheck` | bool | `true` | npm and PyPI in v0.1 |
@@ -52,8 +52,11 @@ fire (OS scheduler or Run now)
   -> baseMoved: fetch base, warn if local base is behind
   -> addWorktree(branch from template, from origin/base)
   -> composePrompt(instructions + "do not run git" + loop prompt); record instructions hash
-  -> buildInvocation -> execFile agent CLI in the worktree (no shell), with timeout
+  -> buildInvocation -> spawn agent CLI in the worktree (no shell, own process group), with timeout
+       steps are appended (scrubbed) to runs/live/<id>.jsonl for the live view
+       stop request (runs/live/<id>.stop) or token cap -> end the process group, record "failed" + stopped, keep the worktree if files changed
   -> parse result (Claude: is_error / api_error, never subtype alone) -> tokens, cost
+  -> agent's own git: own commits = warning, own push = held
   -> runDiff -> scanDiffForSecrets, checkPackages
   -> commit (if allowed) -> conflictCheck against base (+ conflictCheckAgainst)
   -> any block: status "held", keep branch local, offer "fix conflict" follow-up run
@@ -93,7 +96,9 @@ Done in this scaffold:
 Next, in order:
 
 - [x] LL-12 Runner: `lamp run <loop>` CLI using the lifecycle above, with a 60-minute timeout
-- [ ] LL-12b Token cap mid-run where the CLI streams usage; API key from the OS keychain for `billing: api-key`
+- [x] LL-12b Token cap mid-run where the CLI streams usage (Claude Code); `billing: subscription` removes API key variables
+- [ ] LL-12c API key from the OS keychain for `billing: api-key`
+- [x] LL-27 Live run view; Stop from the page, Recent runs and `lamp stop`; interrupted runs are closed
 - [x] LL-13 OS scheduler: one per-minute job (launchd, systemd user timer, Task Scheduler) runs `lamp tick`, which fires due loops from registered repos; one catch-up for the latest missed fire within 7 days
 - [ ] LL-14 Import and export: VS Code `.automation.md` both ways; claude-code-scheduler import; Claude Desktop prompt edit
 - [ ] LL-15 Worktree view: every Lamplighter worktree with loop, branch, last run, size; cleanup on age and on merge
@@ -106,7 +111,8 @@ Next, in order:
 - [x] LL-25 Scheduler on and off from the status bar; stable CLI copy in `~/.lamplighter/bin`; PATH and Electron-as-Node handled in launchd, systemd and Task Scheduler
 - [x] LL-26 New loop from templates; picks the git repo inside a multi-repo folder
 - [ ] LL-18 Morning digest notification and status bar count of held and failed runs
-- [ ] LL-19 Adapter contract tests pinned to tested CLI versions (Claude Code, Codex, Copilot CLI, Cursor CLI)
+- [x] LL-19 Adapter contract tests pinned to CLI versions (Claude Code, Codex, Copilot CLI)
+- [ ] LL-19b The same for Cursor CLI
 - [ ] LL-20 Marketplace and Open VSX listing (icon, screenshots, README), owner approval before publish
 
 v0.2: conflict check against open PR branches, project instructions written out to CLAUDE.md, AGENTS.md and `.cursor/rules`, cloud task links, Agent Host Protocol runner.

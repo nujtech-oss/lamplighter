@@ -16,7 +16,8 @@ One file per loop: `.lamplighter/<name>.loop.md`. YAML frontmatter, then the pro
 | `schedule` | cron or `manual` | `manual` | Five-field cron, local time, vixie semantics, Sunday 0 or 7, no names |
 | `endDate` | `YYYY-MM-DD` | none | Last day the loop may run |
 | `agent` | `claude-code` \| `codex` \| `copilot` \| `cursor` | `claude-code` | |
-| `model` | string | CLI default | Passed through as `--model` |
+| `fallback` | list of agents | `[]` | Tried in order when the agent before stops on its usage limit, in the same worktree. Not for other failures. Fallback agents use their own default model |
+| `model` | string | CLI default | Passed through as `--model`, to `agent` only |
 | `permissions` | `read-only` \| `edit` \| `full` | `edit` | What the agent may do alone. Claude: `--disallowedTools Edit,Write` / `--permission-mode acceptEdits` / `--dangerously-skip-permissions`. Codex: `--sandbox read-only` / `workspace-write` / bypass. Copilot: `--allow-tool` / `--allow-all-tools`. Cursor: `--force`. Git write commands are denied at every level for Claude (`--disallowedTools`) and Copilot (`--deny-tool`) |
 | `allowCommands` | list of strings | none | Shell commands allowed without asking, by prefix (Claude `Bash(cmd:*)`, Copilot `shell(cmd)`) |
 | `billing` | `auto` \| `subscription` \| `api-key` | `auto` | `auto`: the environment is passed through, with a note on the run if the agent's API key variable is set. `subscription`: those variables are removed from the agent's environment. `api-key`: passed through, no note |
@@ -25,8 +26,8 @@ One file per loop: `.lamplighter/<name>.loop.md`. YAML frontmatter, then the pro
 | `branch` | template | `agent/{loop}/{date}-{id}` | Placeholders `{loop} {date} {time} {id} {agent} {ticket}`; must include `{id}` or `{time}` |
 | `worktree.enabled` | bool | `true` | |
 | `worktree.baseDir` | path | `.lamplighter/worktrees` | |
-| `worktree.cleanupAfterDays` | number | `14` | Reserved, no effect yet (LL-15) |
-| `worktree.cleanupOnMerge` | bool | `true` | Reserved, no effect yet (LL-15) |
+| `worktree.cleanupAfterDays` | number | `14` | Remove the worktree this many days after the run; the branch stays. `0` = never |
+| `worktree.cleanupOnMerge` | bool | `true` | Remove the worktree and local branch once merged into `baseBranch` (merge, rebase or squash) |
 | `git.commit` | bool | `true` | Lamplighter commits inside the worktree |
 | `git.push` | bool | `false` | Needs `commit` |
 | `git.openPr` | bool | `false` | Needs `push` |
@@ -56,12 +57,18 @@ fire (OS scheduler or Run now)
        steps are appended (scrubbed) to runs/live/<id>.jsonl for the live view
        stop request (runs/live/<id>.stop) or token cap -> end the process group, record "failed" + stopped, keep the worktree if files changed
   -> parse result (Claude: is_error / api_error, never subtype alone) -> tokens, cost
+  -> usage limit and a `fallback` agent left: start that agent in the same worktree; tokens and cost are added up
   -> agent's own git: own commits = warning, own push = held
   -> runDiff -> scanDiffForSecrets, checkPackages
   -> commit (if allowed) -> conflictCheck against base (+ conflictCheckAgainst)
   -> any block: status "held", keep branch local, offer "fix conflict" follow-up run
   -> else push / open PR if allowed -> status "succeeded"
   -> append RunRecord (scrubbed)
+
+hourly, from the tick, as its own process: cleanup
+  -> only worktrees git lists, on the run's own branch, with a clean status, whose loop file can be read (or is gone)
+  -> merged: `git worktree remove` (never forced) and delete the branch if it has not moved
+  -> older than cleanupAfterDays: `git worktree remove`, keep the branch
 ```
 
 ## 3. Inventory sources
@@ -69,10 +76,10 @@ fire (OS scheduler or Run now)
 | Source | Where | Lamplighter can |
 | --- | --- | --- |
 | Lamplighter | `.lamplighter/*.loop.md` | Run, edit, pause |
-| VS Code automations | `**/*.automation.md` (exported) | List, import (LL-14) |
-| Claude Desktop local tasks | `~/.claude/scheduled-tasks/<name>/SKILL.md` (or `$CLAUDE_CONFIG_DIR`) | List, edit the prompt. Schedule lives inside Desktop |
-| Claude Code session tasks | `.claude/scheduled_tasks.json` | List |
-| claude-code-scheduler | `.claude/schedules.json`, `~/.claude/schedules.json` | List, import (LL-14) |
+| VS Code automations | `**/*.automation.md` (exported) | List, import |
+| Claude Desktop local tasks | `~/.claude/scheduled-tasks/<name>/SKILL.md` (or `$CLAUDE_CONFIG_DIR`) | List, import, edit the prompt. Schedule lives inside Desktop, so an import is `manual` |
+| Claude Code session tasks | `.claude/scheduled_tasks.json` | List, import |
+| claude-code-scheduler | `.claude/schedules.json`, `~/.claude/schedules.json` | List, import |
 | Cloud (Claude, Cursor, Copilot) | none locally | Links added by hand (v0.2) |
 
 The JSON formats are not documented by their owners, so readers are tolerant and flag files they cannot read.
@@ -100,8 +107,14 @@ Next, in order:
 - [ ] LL-12c API key from the OS keychain for `billing: api-key`
 - [x] LL-27 Live run view; Stop from the page, Recent runs and `lamp stop`; interrupted runs are closed
 - [x] LL-13 OS scheduler: one per-minute job (launchd, systemd user timer, Task Scheduler) runs `lamp tick`, which fires due loops from registered repos; one catch-up for the latest missed fire within 7 days
-- [ ] LL-14 Import and export: VS Code `.automation.md` both ways; claude-code-scheduler import; Claude Desktop prompt edit
-- [ ] LL-15 Worktree view: every Lamplighter worktree with loop, branch, last run, size; cleanup on age and on merge
+- [x] LL-14 Import: VS Code `.automation.md`, claude-code-scheduler, Claude Code and Claude Desktop tasks, as paused loops
+- [ ] LL-14b Export to VS Code `.automation.md`
+- [x] LL-15 Worktree cleanup on age and on merge, automatic and by command
+- [ ] LL-15b Worktree view: every Lamplighter worktree with loop, branch, last run, size
+- [x] LL-28 Home page: review count, 14 days of runs, loops with state and spend
+- [x] LL-29 `fallback` agents at a usage limit
+- [x] LL-30 Open pull request from the run page
+- [x] LL-31 `lamp doctor`
 - [x] LL-16 Commit, push, open PR (GitHub via `gh` if present, else push only) gated by `gitActionAllowed`
 - [x] LL-17 "Fix conflict" follow-up run seeded with the conflicted files
 - [x] LL-21 Loop editor: `*.loop.md` opens as a form (custom text editor); edits keep comments and key order

@@ -7,14 +7,14 @@ import * as path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { buildInvocation, composePrompt, parseOutcome, type AgentOutcome } from "./agents";
 import { renderBranchName } from "./branchName";
-import { resolveCommand, widenedPath } from "./agentPath";
+import { AGENT_CLI, resolveCommand, widenedPath } from "./agentPath";
 import { addWorktree, applyBranch, baseMoved, conflictCheck, git, removeWorktree, runDiff } from "./git";
 import { addedLines, blocks, checkPackages, gitActionAllowed, preRunChecks, registryExists, scanDiffForSecrets, summarizeGuards, type ExistsFn } from "./guards";
 import { LineBuffer, parseLive, type LiveStep } from "./liveLog";
 import { parseLoopFile } from "./loopFile";
 import { preflight } from "./preflight";
 import { newRunId, scrubText, sha256, type RunLog } from "./runLog";
-import type { GuardCheckId, GuardFinding, LoopDefinition, RunRecord } from "./types";
+import type { AgentId, GuardCheckId, GuardFinding, LoopDefinition, RunRecord } from "./types";
 import { fmtTokens, UsageMeter } from "./usage";
 
 export interface ExecResult {
@@ -150,9 +150,9 @@ async function hasRef(root: string, ref: string): Promise<boolean> {
   return (await git(root, ["rev-parse", "--verify", "--quiet", ref])).code === 0;
 }
 
-function outcomeFor(loop: LoopDefinition, r: ExecResult): AgentOutcome {
+function outcomeFor(agent: AgentId, r: ExecResult): AgentOutcome {
   if (r.timedOut) return { ok: false, usageLimit: false, message: "timed out" };
-  return parseOutcome(loop.agent, r.stdout, r.stderr, r.code);
+  return parseOutcome(agent, r.stdout, r.stderr, r.code);
 }
 
 /** Remove a run's worktree and branch. False when either is still there, so the record keeps pointing at it. */
@@ -269,6 +269,7 @@ export async function runLoop(opts: RunOptions): Promise<RunRecord> {
   base.startCommit = startCommit;
   base.branch = branch;
   base.worktree = cwd;
+  base.baseBranch = loop.baseBranch;
   // Logged again now that the branch is known, so a run that is cut off can still be found and cleaned up.
   await opts.log.append(base);
   const tipsBefore = await remoteTips(cwd, remote);
@@ -285,77 +286,119 @@ export async function runLoop(opts: RunOptions): Promise<RunRecord> {
     if (!applied) findings.push({ guard: "conflict", severity: "warn", message: `could not bring over the earlier changes${from ? ` from ${from}` : ""}; the agent starts from the base branch` });
     prompt += `\n\n---\n\n${conflictFollowUp(opts.fixOf, applied) ?? ""}`;
   }
-  const inv = buildInvocation(loop, prompt, opts.env ?? process.env);
-  for (const u of inv.unsupported) findings.push({ guard: "budget", severity: "warn", message: u });
 
   // 5. Run the agent, showing its steps as they happen. It ends early on a stop request or at the token cap.
-  const command = (await resolver(inv.command)) ?? inv.command;
+  // When it stops on its usage limit, the loop's fallback agents continue in the same working copy.
   const cap = loop.budget.maxTokensPerRun;
-  const meter = new UsageMeter();
   const abort = new AbortController();
+  let meter = new UsageMeter();
+  let usedBefore = 0;
   let stopped: RunRecord["stopped"];
   let atStop = 0;
   const stop = (why: NonNullable<RunRecord["stopped"]>) => {
     if (stopped) return;
     stopped = why;
-    atStop = meter.counted;
+    atStop = usedBefore + meter.counted;
     abort.abort();
   };
   let writing: Promise<void> = Promise.resolve();
-  const show = (line: string) => {
-    // Scrubbed before it is shortened: a key cut in half would no longer be recognised.
-    const steps = parseLive(scrubText(line));
+  const showSteps = (steps: LiveStep[]) => {
     if (!steps.length) return;
     for (const st of steps) opts.onStep?.(st);
     writing = writing.then(() => opts.log.appendSteps(id, steps)).catch(() => undefined);
   };
-  const lines = { stdout: new LineBuffer(show), stderr: new LineBuffer(show) };
+  // Scrubbed before it is shortened: a key cut in half would no longer be recognised.
+  const show = (line: string) => showSteps(parseLive(scrubText(line)));
   const onSignal = () => stop("user");
   if (opts.signal?.aborted) onSignal();
   opts.signal?.addEventListener("abort", onSignal, { once: true });
   const poll = setInterval(() => void opts.log.stopRequested(id).then((yes) => yes && stop("user")), opts.stopPollMs ?? 500);
-  let result: ExecResult;
+
+  let result: ExecResult = { code: 143, stdout: "", stderr: "", timedOut: false };
+  let outcome: AgentOutcome = { ok: false, usageLimit: false, message: "no agent ran" };
+  const limited: AgentId[] = [];
+  const totals: Partial<Record<"inputTokens" | "outputTokens" | "cachedTokens" | "costUsd" | "premiumRequests", number>> = {};
   try {
-    if (stopped) result = { code: 143, stdout: "", stderr: "", timedOut: false };
-    else result = await exec(command, inv.args, {
-      cwd,
-      env: inv.env,
-      unsetEnv: inv.unsetEnv,
-      timeoutMs: opts.timeoutMs ?? 60 * 60 * 1000,
-      signal: abort.signal,
-      onOutput: (chunk, stream) => {
-        lines[stream].feed(chunk);
-        if (stream !== "stdout") return;
-        meter.feed(chunk);
-        // Once the agent has reported its result there is nothing left to stop.
-        if (cap > 0 && !meter.finished && meter.counted > cap) stop("token-cap");
-      },
-    });
+    for (const agent of [loop.agent, ...loop.fallback]) {
+      const previous = limited.at(-1);
+      let ask = prompt;
+      if (previous) {
+        const cli = AGENT_CLI[agent];
+        if (!(await resolver(cli.command))) {
+          findings.push({ guard: "budget", severity: "warn", message: `${cli.label} could not take over: ${cli.command} was not found on this computer` });
+          continue;
+        }
+        if (cap > 0 && usedBefore >= cap) {
+          findings.push({ guard: "budget", severity: "warn", message: `${cli.label} did not take over: the run had already used its ${fmtTokens(cap)} tokens` });
+          break;
+        }
+        const partial = (await runDiff(cwd, startCommit).catch(() => "")).trim() !== "";
+        ask += `\n\n---\n\nAnother agent (${AGENT_CLI[previous].label}) started this task and stopped when it reached its usage limit. ${partial ? "Its unfinished changes are in the working tree: check them, keep what is right, and finish the task." : "It had not changed any files."}`;
+        showSteps([{ kind: "say", text: `${AGENT_CLI[previous].label} reached its usage limit. ${cli.label} takes over.` }]);
+        base.agent = agent;
+        await opts.log.append(base);
+      }
+      // Model names do not carry over between vendors, so a fallback agent uses its own default.
+      const inv = buildInvocation(previous ? { ...loop, agent, model: "" } : loop, ask, opts.env ?? process.env);
+      for (const u of inv.unsupported) findings.push({ guard: "budget", severity: "warn", message: u });
+      const command = (await resolver(inv.command)) ?? inv.command;
+      meter = new UsageMeter();
+      const lines = { stdout: new LineBuffer(show), stderr: new LineBuffer(show) };
+      if (stopped) result = { code: 143, stdout: "", stderr: "", timedOut: false };
+      else {
+        result = await exec(command, inv.args, {
+          cwd,
+          env: inv.env,
+          unsetEnv: inv.unsetEnv,
+          timeoutMs: opts.timeoutMs ?? 60 * 60 * 1000,
+          signal: abort.signal,
+          onOutput: (chunk, stream) => {
+            lines[stream].feed(chunk);
+            if (stream !== "stdout") return;
+            meter.feed(chunk);
+            // Once the agent has reported its result there is nothing left to stop.
+            if (cap > 0 && !meter.finished && usedBefore + meter.counted > cap) stop("token-cap");
+          },
+        });
+      }
+      lines.stdout.flush();
+      lines.stderr.flush();
+      meter.flush();
+      outcome =
+        stopped === "user"
+          ? { ok: false, usageLimit: false, message: "stopped by you" }
+          : stopped === "token-cap"
+            ? { ok: false, usageLimit: false, message: `stopped at about ${fmtTokens(atStop)} tokens: over this loop's limit of ${fmtTokens(cap)} a run` }
+            : outcomeFor(agent, result);
+      // A run that ended early never printed its totals; use what was counted on the way.
+      const counted = meter.usage;
+      for (const [k, v] of Object.entries({
+        inputTokens: outcome.inputTokens ?? (counted.inputTokens || undefined),
+        outputTokens: outcome.outputTokens ?? (counted.outputTokens || undefined),
+        cachedTokens: outcome.cachedTokens ?? (counted.cachedTokens || undefined),
+        costUsd: outcome.costUsd ?? counted.costUsd,
+        premiumRequests: outcome.premiumRequests,
+      }) as [keyof typeof totals, number | undefined][]) if (v !== undefined) totals[k] = (totals[k] ?? 0) + v;
+      usedBefore = (totals.inputTokens ?? 0) + (totals.outputTokens ?? 0);
+      if (stopped || !outcome.usageLimit) break;
+      limited.push(agent);
+    }
   } finally {
     clearInterval(poll);
     opts.signal?.removeEventListener("abort", onSignal);
   }
-  lines.stdout.flush();
-  lines.stderr.flush();
-  meter.flush();
   await writing;
 
-  const outcome: AgentOutcome =
-    stopped === "user"
-      ? { ok: false, usageLimit: false, message: "stopped by you" }
-      : stopped === "token-cap"
-        ? { ok: false, usageLimit: false, message: `stopped at about ${fmtTokens(atStop)} tokens: over this loop's limit of ${fmtTokens(cap)} a run` }
-        : outcomeFor(loop, result);
-  // A run that ended early never printed its totals; use what was counted on the way.
-  const counted = meter.usage;
-  outcome.inputTokens ??= counted.inputTokens || undefined;
-  outcome.outputTokens ??= counted.outputTokens || undefined;
-  outcome.cachedTokens ??= counted.cachedTokens || undefined;
-  outcome.costUsd ??= counted.costUsd;
-  const total = (outcome.inputTokens ?? 0) + (outcome.outputTokens ?? 0);
+  // The agents that gave way to another one; when none could finish, the last to try is `agent`.
+  const fallbackFrom = limited.filter((a) => a !== base.agent);
+  if (fallbackFrom.length) {
+    const names = fallbackFrom.map((a) => AGENT_CLI[a].label).join(" and ");
+    findings.push({ guard: "budget", severity: "warn", message: `${names} reached ${fallbackFrom.length > 1 ? "their" : "its"} usage limit; ${AGENT_CLI[base.agent].label} took over` });
+  }
+  const total = usedBefore;
   if (cap > 0 && !stopped && total > cap) findings.push({ guard: "budget", severity: "warn", message: `used ${fmtTokens(total)} tokens, over this loop's limit of ${fmtTokens(cap)} a run; it was only known at the end` });
   if (loop.worktree.enabled) findings.push(...(await agentGitFindings(cwd, startCommit, branch, remote, tipsBefore)));
-  const usage = { inputTokens: outcome.inputTokens, outputTokens: outcome.outputTokens, cachedTokens: outcome.cachedTokens, costUsd: outcome.costUsd, premiumRequests: outcome.premiumRequests, stopped };
+  const usage = { ...totals, stopped, fallbackFrom: fallbackFrom.length ? fallbackFrom : undefined };
   const errorOutput = result.stderr.trim() ? scrubText(result.stderr.trim().split("\n").slice(-20).join("\n")).slice(0, 4000) : undefined;
   const common = { branch, worktree: cwd, exitCode: result.code, instructionsHash: instructions ? sha256(instructions) : undefined, summary: outcome.ok ? scrubText(outcome.message).slice(0, 4000) : undefined, ...usage };
   if (!outcome.ok) {
@@ -422,9 +465,9 @@ export async function runLoop(opts: RunOptions): Promise<RunRecord> {
   if (push.code !== 0) return finish({ ...common, filesChanged, status: "failed", reason: `push failed: ${push.stderr.trim()}`, guardFindings: findings });
 
   if (!gitActionAllowed(loop, "openPr", branch)) {
-    const pr = await exec("gh", ["pr", "create", "--head", branch, "--base", loop.baseBranch, "--title", `${loop.name}: agent run ${id}`, "--body", `Opened by Lamplighter loop \`${loop.name}\`.\n\n${outcome.message}`], { cwd, env: {}, timeoutMs: 120_000 });
+    const pr = await exec("gh", ["pr", "create", "--head", branch, "--base", loop.baseBranch, "--title", `${loop.name}: agent run ${id}`, "--body", `Opened by Lamplighter loop \`${loop.name}\`.\n\n${scrubText(outcome.message)}`], { cwd, env: {}, timeoutMs: 120_000 });
     if (pr.code !== 0) findings.push({ guard: "git-permission", severity: "warn", message: `pushed, but could not open a PR: ${(pr.stderr || pr.stdout).trim().slice(0, 200)}` });
-    else return finish({ ...common, filesChanged, status: "succeeded", reason: `PR opened: ${pr.stdout.trim()}`, guardFindings: findings });
+    else return finish({ ...common, filesChanged, status: "succeeded", reason: `PR opened: ${pr.stdout.trim()}`, prUrl: /https:\/\/\S+/.exec(pr.stdout)?.[0], guardFindings: findings });
   }
   return finish({ ...common, filesChanged, status: "succeeded", reason: "pushed", guardFindings: findings });
 }

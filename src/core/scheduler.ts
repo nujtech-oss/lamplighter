@@ -17,6 +17,8 @@ export interface Registry {
   repos: string[];
   /** Last time the tick looked at each loop, keyed `<repo>::<loop>`, ISO time. */
   lastChecked: Record<string, string>;
+  /** Last time old working copies were cleaned up, ISO time. */
+  lastCleanup?: string;
 }
 
 export const MAX_CATCH_UP_MS = 7 * 24 * 3600 * 1000;
@@ -24,7 +26,7 @@ export const MAX_CATCH_UP_MS = 7 * 24 * 3600 * 1000;
 export async function loadRegistry(file: string): Promise<Registry> {
   try {
     const r = JSON.parse(await fs.readFile(file, "utf8")) as Partial<Registry>;
-    return { version: 1, repos: Array.isArray(r.repos) ? r.repos : [], lastChecked: r.lastChecked ?? {} };
+    return { version: 1, repos: Array.isArray(r.repos) ? r.repos : [], lastChecked: r.lastChecked ?? {}, ...(typeof r.lastCleanup === "string" ? { lastCleanup: r.lastCleanup } : {}) };
   } catch {
     return { version: 1, repos: [], lastChecked: {} };
   }

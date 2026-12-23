@@ -92,7 +92,7 @@ export const SECRET_RULES: SecretRule[] = [
 ];
 
 /** Characters used to hide instructions in rules files (the "rules file backdoor" attack). */
-const HIDDEN_UNICODE = /[​-‏‪-‮⁠-⁤⁦-⁩﻿\u{E0000}-\u{E007F}]/u;
+export const HIDDEN_UNICODE = /[​-‏‪-‮⁠-⁤⁦-⁩﻿\u{E0000}-\u{E007F}]/u;
 const RULES_FILES = /(^|\/)(CLAUDE\.md|AGENTS\.md|\.cursorrules|\.cursor\/rules\/.*|\.github\/copilot-instructions\.md|\.lamplighter\/instructions\.md)$/;
 
 export interface AddedLine {

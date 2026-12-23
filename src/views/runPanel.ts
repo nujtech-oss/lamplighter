@@ -6,7 +6,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { git } from "../core/git";
+import { AGENT_CLI } from "../core/agentPath";
 import type { LiveStep } from "../core/liveLog";
+import { githubRemote, openPullRequest } from "../core/pullRequest";
 import type { RunLog } from "../core/runLog";
 import type { RunRecord } from "../core/types";
 import { checksHtml } from "./checks";
@@ -17,7 +19,9 @@ export interface RunPanelHost {
   runAgain(rec: RunRecord): Promise<void>;
   fixConflicts(rec: RunRecord): Promise<void>;
   /** Record what the person decided about this run's result. */
-  resolve(rec: RunRecord, resolution: NonNullable<RunRecord["resolution"]>): Promise<void>;
+  resolve(rec: RunRecord, resolution: NonNullable<RunRecord["resolution"]>, more?: Partial<RunRecord>): Promise<void>;
+  /** The branch this run's work goes to. */
+  baseBranch(rec: RunRecord): Promise<string>;
   /** Ask first, then stop a run that is going. */
   stop(rec: RunRecord): Promise<void>;
   /** The page showed how this run ended. */
@@ -137,12 +141,13 @@ async function render(p: vscode.WebviewPanel, rec: RunRecord, host: RunPanelHost
   const wtExists = rec.worktree ? await exists(rec.worktree) : false;
   const hasRemote = rec.repoRoot ? (await git(rec.repoRoot, ["remote", "get-url", "origin"])).code === 0 : false;
   const pushed = rec.repoRoot && rec.branch && hasRemote ? (await git(rec.repoRoot, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${rec.branch}`])).code === 0 : false;
+  const github = rec.repoRoot && hasRemote ? !!(await githubRemote(rec.repoRoot)) : false;
   const n = nonce();
   // A stopped or held run's work is not committed yet, so its branch has nothing to push.
   const tip = branchExists ? (await git(rec.repoRoot!, ["rev-parse", `refs/heads/${rec.branch}`])).stdout.trim() : "";
   const hasCommits = !!tip && tip !== rec.startCommit;
   if (panels.get(rec.id) !== p) return; // closed meanwhile
-  p.webview.html = runPageHtml(p.webview.cspSource, n, rec, files, { branchExists, wtExists, hasRemote, pushed, hasCommits }, steps);
+  p.webview.html = runPageHtml(p.webview.cspSource, n, rec, files, { branchExists, wtExists, hasRemote, pushed, hasCommits, github }, steps);
   if (live) follow(p, rec, host);
   else await host.ended(rec);
 
@@ -169,12 +174,28 @@ async function render(p: vscode.WebviewPanel, rec: RunRecord, host: RunPanelHost
           const r = await git(cwd, ["push", "--set-upstream", "origin", rec.branch]);
           if (r.code !== 0) return void vscode.window.showErrorMessage(`Push failed: ${r.stderr.trim()}`);
           await host.resolve(rec, "pushed");
-          const pr = await prUrl(root, rec.branch);
-          void vscode.window.showInformationMessage(`Pushed ${rec.branch}.`, ...(pr ? ["Open pull request"] : [])).then((c) => {
-            if (c && pr) void vscode.env.openExternal(vscode.Uri.parse(pr));
-          });
+          void vscode.window.showInformationMessage(`Pushed ${rec.branch}.`);
           return showRun({ ...rec, resolution: "pushed" }, host);
         }
+        case "pr": {
+          const base = await host.baseBranch(rec);
+          const r = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Opening a pull request for ${rec.loop}` }, () => openPullRequest(rec, base));
+          // From the browser page the person still has to press Create, so only a real pull request is recorded.
+          const more = r.how === "browser" ? {} : { prUrl: r.url };
+          await host.resolve(rec, "pushed", more);
+          if (r.how === "browser") {
+            await vscode.env.openExternal(vscode.Uri.parse(r.url, true));
+            void vscode.window.showInformationMessage(`Pushed ${rec.branch}. Finish the pull request in your browser.${r.note ? ` ${r.note}` : ""}`);
+          } else {
+            void vscode.window.showInformationMessage(r.how === "created" ? `Pull request opened for ${rec.loop}.` : `This branch already has a pull request.`, "View on GitHub").then((c) => {
+              if (c) void vscode.env.openExternal(vscode.Uri.parse(r.url, true));
+            });
+          }
+          return showRun({ ...rec, resolution: "pushed", ...more }, host);
+        }
+        case "viewPr":
+          if (rec.prUrl?.startsWith("https://")) await vscode.env.openExternal(vscode.Uri.parse(rec.prUrl, true));
+          return;
         case "keep":
           await host.resolve(rec, "reviewed");
           return showRun({ ...rec, resolution: "reviewed" }, host);
@@ -197,13 +218,6 @@ async function render(p: vscode.WebviewPanel, rec: RunRecord, host: RunPanelHost
   }));
 }
 
-/** "Create pull request" page for a pushed branch, for GitHub remotes (https or ssh). */
-async function prUrl(root: string, branch: string): Promise<string | undefined> {
-  const url = (await git(root, ["remote", "get-url", "origin"])).stdout.trim();
-  const m = /github\.com[:/]([^/]+)\/(.+?)(\.git)?$/.exec(url);
-  return m ? `https://github.com/${m[1]}/${m[2]}/pull/new/${encodeURIComponent(branch)}` : undefined;
-}
-
 function duration(rec: RunRecord): string {
   if (!rec.finishedAt) return "";
   const s = Math.round((new Date(rec.finishedAt).getTime() - new Date(rec.startedAt).getTime()) / 1000);
@@ -218,12 +232,15 @@ const HEADLINE: Record<RunRecord["status"], string> = {
   held: "Held for review",
 };
 
-export function runPageHtml(csp: string, n: string, rec: RunRecord, files: FileChange[], s: { branchExists: boolean; wtExists: boolean; hasRemote: boolean; pushed: boolean; hasCommits: boolean }, steps: LiveStep[] = []): string {
+export function runPageHtml(csp: string, n: string, rec: RunRecord, files: FileChange[], s: { branchExists: boolean; wtExists: boolean; hasRemote: boolean; pushed: boolean; hasCommits: boolean; github?: boolean }, steps: LiveStep[] = []): string {
   const running = rec.status === "running";
   const pill = rec.status === "succeeded" ? "on" : rec.stopped ? "off" : rec.status === "failed" ? "failed" : rec.status === "held" ? "held" : "manual";
   const conflicts = (rec.guardFindings ?? []).some((f) => f.guard === "conflict" && f.severity === "block");
   const done = rec.resolution;
   const canAct = !done && (s.branchExists || s.wtExists) && files.length > 0;
+  // Offered for finished work, also after a plain push, until there is one. Never for work a check stopped.
+  const blocked = (rec.guardFindings ?? []).some((f) => f.severity === "block");
+  const canPr = !!s.github && s.hasCommits && !blocked && !rec.prUrl && files.length > 0 && rec.status === "succeeded" && (!done || done === "reviewed" || done === "pushed");
   const findings = (rec.guardFindings ?? [])
     .map((f) => `<div class="issue ${f.severity === "block" ? "error" : "warn"}"><div class="msg"><div>${esc(f.message)}</div>${f.file ? `<div class="fix mono">${esc(f.file)}${f.line ? `:${f.line}` : ""}</div>` : ""}</div></div>`)
     .join("");
@@ -269,7 +286,9 @@ ${
     ? `<section class="card"><div class="head"><h2>Changes</h2><span class="sub">${files.length} file${files.length === 1 ? "" : "s"}</span></div>
 <table class="files">${fileRows}</table>
 <div class="row" style="margin-top:14px">
-${canAct ? `<button class="primary" id="keep">Mark reviewed</button>` : ""}
+${canPr ? `<button class="primary" id="pr">Open pull request</button>` : ""}
+${rec.prUrl ? `<button class="primary" id="viewPr">View pull request</button>` : ""}
+${canAct ? `<button ${canPr || rec.prUrl ? "" : 'class="primary" '}id="keep">Mark reviewed</button>` : ""}
 ${canAct && s.hasRemote && !s.pushed && s.hasCommits ? `<button id="push">Push branch</button>` : ""}
 ${conflicts && !done ? `<button id="fix">Let the agent fix the conflicts</button>` : ""}
 ${s.wtExists ? `<button id="open">Open working copy</button>` : ""}
@@ -282,8 +301,9 @@ ${running ? "" : liveHtml(rec, steps)}
 
 <section class="card"><div class="head"><h2>Details</h2></div><div class="kv">
 <div>Run id</div><div class="mono">${esc(rec.id)}</div>
-${rec.branch ? `<div>Branch</div><div class="mono">${esc(rec.branch)}${s.branchExists ? "" : " (deleted)"}</div>` : ""}
-${rec.worktree ? `<div>Working copy</div><div class="mono">${esc(rec.worktree)}${s.wtExists ? "" : " (removed)"}</div>` : ""}
+${rec.branch ? `<div>Branch</div><div class="mono">${esc(rec.branch)}${s.branchExists ? "" : rec.cleanedUp === "merged" ? " (merged, then deleted)" : " (deleted)"}</div>` : ""}
+${rec.worktree ? `<div>Working copy</div><div class="mono">${esc(rec.worktree)}${s.wtExists ? "" : rec.cleanedUp ? " (cleaned up)" : " (removed)"}</div>` : ""}
+${rec.fallbackFrom?.length ? `<div>Agents</div><div>${esc([...rec.fallbackFrom, rec.agent].map((a) => AGENT_CLI[a].label).join(", then "))}</div>` : ""}
 ${rec.startCommit ? `<div>Started from</div><div class="mono">${esc(rec.startCommit.slice(0, 10))}</div>` : ""}
 ${rec.inputTokens !== undefined ? `<div>Tokens</div><div>${rec.inputTokens.toLocaleString()} in · ${(rec.outputTokens ?? 0).toLocaleString()} out${rec.cachedTokens ? ` · ${rec.cachedTokens.toLocaleString()} read from cache` : ""}${rec.stopped ? " (estimate)" : ""}</div>` : ""}
 ${rec.premiumRequests !== undefined ? `<div>Premium requests</div><div>${rec.premiumRequests}</div>` : ""}
@@ -294,7 +314,7 @@ ${rec.exitCode !== undefined ? `<div>Exit code</div><div>${rec.exitCode}</div>` 
 <script nonce="${n}">
 const vscode = acquireVsCodeApi();
 const on = (id, msg) => { const el = document.getElementById(id); if (el) el.onclick = () => vscode.postMessage(msg); };
-on("again", { type: "again" }); on("keep", { type: "keep" }); on("push", { type: "push" }); on("fix", { type: "fix" });
+on("again", { type: "again" }); on("keep", { type: "keep" }); on("pr", { type: "pr" }); on("viewPr", { type: "viewPr" }); on("push", { type: "push" }); on("fix", { type: "fix" });
 on("open", { type: "openFolder" }); on("discard", { type: "discard" }); on("stop", { type: "stop" });
 const list = document.getElementById("live");
 if (list) list.scrollTop = list.scrollHeight;

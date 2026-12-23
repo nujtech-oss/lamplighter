@@ -236,6 +236,8 @@ function render() {
   '<section class="card"><div class="head"><h2>Agent</h2><span class="sub">Who does the work, and what it may do alone</span></div><div class="grid">'+
     '<label>Agent</label><div class="row"><select id="agent">'+AGENTS.map(([v,l])=>opt(v,l,L.agent)).join('')+'</select><input type="text" id="model" value="'+esc(L.model)+'" placeholder="Model (optional)" style="width:200px"></div>'+
     (L.agent === 'claude-code' ? '' : '<label></label><div class="help">Early support. This agent does not report its cost to Lamplighter, so the weekly spend limit has no effect. Use the runs-per-day limit.</div>')+
+    '<label>At its usage limit</label><div><div class="row">'+AGENTS.filter(([v])=>v!==L.agent).map(([v,l])=>'<label class="tick"><input type="checkbox" class="fb" value="'+v+'" '+(L.fallback.includes(v)?'checked':'')+'> '+l+'</label>').join('')+'</div>'+
+      '<div class="help">'+(L.fallback.length?'Hands the run to '+L.fallback.map((a)=>(AGENTS.find(([v])=>v===a)||[a,a])[1]).join(', then ')+', with the same working copy and permissions.':'Tick an agent to take over when this one stops on its usage limit. Otherwise the run fails and waits for the next time.')+'</div></div>'+
     '<label>Permissions</label><div><span class="seg">'+[["read-only","Read only"],["edit","Edit files"],["full","Full access"]].map(([v,l])=>'<label><input type="radio" name="perm" value="'+v+'" '+(perm===v?'checked':'')+'>'+l+'</label>').join('')+'</span><div class="help">'+permHelp+'</div></div>'+
     (perm!=='full'?'<label>Allowed commands</label><div><textarea id="cmds" rows="3" class="mono" placeholder="npm test&#10;npm run lint">'+esc(L.allowCommands.join("\\n"))+'</textarea><div class="help">One per line. The agent may run these (and anything starting with them) without asking.</div></div>':'')+
   '</div></section>'+
@@ -301,7 +303,11 @@ function render() {
   if ($("#sm")) $("#sm").onchange = sch;
   if ($("#sc")) text("sc", () => sch(), 900);
   document.querySelectorAll(".days input").forEach((i) => i.onchange = sch);
-  $("#agent").onchange = (e) => set(["agent"], e.target.value);
+  // An agent can't take over from itself, so it leaves the list when it becomes the main one.
+  const fall = (l) => ({ path: ["fallback"], value: l.length ? l : undefined });
+  $("#agent").onchange = (e) => send([{ path: ["agent"], value: e.target.value }, fall(L.fallback.filter((a) => a !== e.target.value))]);
+  // New ones go last, so the order already in the file is kept.
+  document.querySelectorAll("input.fb").forEach((c) => c.onchange = () => send([fall(c.checked ? L.fallback.concat(c.value) : L.fallback.filter((a) => a !== c.value))]));
   $("#comp").onchange = (e) => set(["compaction"], e.target.value);
   document.querySelectorAll('input[name=perm]').forEach((r) => r.onchange = () => set(["permissions"], r.value));
   const tog = (id, path, extra) => { $("#"+id).onchange = (e) => send([{ path, value: e.target.checked }].concat(extra ? extra(e.target.checked) : [])); };

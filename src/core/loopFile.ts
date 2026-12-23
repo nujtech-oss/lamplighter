@@ -44,6 +44,21 @@ function num(v: unknown, fallback: number): number {
 function strList(v: unknown): string[] {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 }
+function fallbackList(v: unknown, agent: AgentId, errors: string[]): AgentId[] {
+  if (v === undefined || v === null) return [];
+  const list = typeof v === "string" ? [v] : v;
+  if (!Array.isArray(list)) {
+    errors.push("fallback must be a list of agents");
+    return [];
+  }
+  const out: AgentId[] = [];
+  for (const a of list) {
+    if (!(AGENTS as readonly unknown[]).includes(a)) errors.push(`fallback: "${String(a)}" is not one of ${AGENTS.join(", ")}`);
+    else if (a === agent) errors.push(`fallback must not list ${a}, the loop's own agent`);
+    else if (!out.includes(a as AgentId)) out.push(a as AgentId);
+  }
+  return out;
+}
 function oneOf<T extends string>(v: unknown, allowed: readonly T[], fallback: T, field: string, errors: string[]): T {
   if (v === undefined) return fallback;
   if (typeof v === "string" && (allowed as readonly string[]).includes(v)) return v as T;
@@ -69,7 +84,7 @@ export function parseLoopFile(text: string, fallbackName = ""): ParseResult {
   }
 
   const known = new Set([
-    "version", "name", "description", "schedule", "endDate", "agent", "model", "permissions", "allowCommands", "billing", "compaction",
+    "version", "name", "description", "schedule", "endDate", "agent", "model", "fallback", "permissions", "allowCommands", "billing", "compaction",
     "baseBranch", "branch", "worktree", "git", "budget", "guards", "instructions", "enabled",
   ]);
   for (const key of Object.keys(raw)) if (!known.has(key)) warnings.push(`unknown key "${key}" ignored`);
@@ -99,14 +114,16 @@ export function parseLoopFile(text: string, fallbackName = ""): ParseResult {
   const branchError = validateBranchTemplate(branchTemplate);
   if (branchError) errors.push(`branch: ${branchError}`);
 
+  const agent = oneOf(raw.agent, AGENTS, "claude-code", "agent", errors);
   const loop: LoopDefinition = {
     formatVersion: 1,
     name,
     description: str(raw.description, ""),
     schedule,
     endDate,
-    agent: oneOf(raw.agent, AGENTS, "claude-code", "agent", errors),
+    agent,
     model: str(raw.model, ""),
+    fallback: fallbackList(raw.fallback, agent, errors),
     permissions: oneOf(raw.permissions, PERMISSIONS, "edit", "permissions", errors),
     allowCommands: strList(raw.allowCommands),
     billing: oneOf(raw.billing, BILLING, "auto", "billing", errors),
@@ -162,6 +179,7 @@ export function serializeLoop(loop: LoopDefinition): string {
     endDate: loop.endDate || undefined,
     agent: loop.agent,
     model: loop.model || undefined,
+    fallback: loop.fallback.length ? loop.fallback : undefined,
     permissions: loop.permissions,
     allowCommands: loop.allowCommands.length ? loop.allowCommands : undefined,
     billing: loop.billing,

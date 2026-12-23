@@ -2,7 +2,7 @@
   "name": "lamplighter",
   "displayName": "Lamplighter",
   "description": "Run AI coding agents on a schedule on your own machine, with spend limits and safety checks before anything is pushed. Works with Claude Code; early support for Codex, Copilot CLI and Cursor CLI.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "publisher": "nujtech",
   "author": {
@@ -210,10 +210,33 @@
         "title": "Get started",
         "category": "Lamplighter",
         "icon": "$(book)"
+      },
+      {
+        "command": "lamplighter.home",
+        "title": "Open Home",
+        "category": "Lamplighter",
+        "icon": "$(home)"
+      },
+      {
+        "command": "lamplighter.importLoop",
+        "title": "Import an existing schedule",
+        "category": "Lamplighter",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "lamplighter.cleanUp",
+        "title": "Clean up working copies",
+        "category": "Lamplighter",
+        "icon": "$(clear-all)"
       }
     ],
     "menus": {
       "view/title": [
+        {
+          "command": "lamplighter.home",
+          "when": "view == lamplighter.loops",
+          "group": "navigation@0"
+        },
         {
           "command": "lamplighter.newLoop",
           "when": "view == lamplighter.loops",
@@ -253,6 +276,16 @@
           "command": "lamplighter.openWalkthrough",
           "when": "view == lamplighter.loops",
           "group": "1_setup@2"
+        },
+        {
+          "command": "lamplighter.importLoop",
+          "when": "view == lamplighter.loops",
+          "group": "0_import@1"
+        },
+        {
+          "command": "lamplighter.cleanUp",
+          "when": "view == lamplighter.runs",
+          "group": "1_clean@1"
         }
       ],
       "view/item/context": [
@@ -353,6 +386,16 @@
         {
           "command": "lamplighter.unarchiveRun",
           "when": "view == lamplighter.runs && viewItem == run.archived",
+          "group": "1_run@1"
+        },
+        {
+          "command": "lamplighter.importLoop",
+          "when": "view == lamplighter.loops && viewItem == external",
+          "group": "inline@1"
+        },
+        {
+          "command": "lamplighter.importLoop",
+          "when": "view == lamplighter.loops && viewItem == external",
           "group": "1_run@1"
         }
       ],
@@ -508,7 +551,7 @@
     "viewsWelcome": [
       {
         "view": "lamplighter.loops",
-        "contents": "Lamplighter runs AI coding agents on a schedule, each in its own copy of your repo, and keeps the results for you to review.\n[New loop](command:lamplighter.newLoop)\nStart from a ready-made loop such as \"Fix failing tests every night\".\n[Get started](command:lamplighter.openWalkthrough)\nNot sure your agents are ready? [Check setup](command:lamplighter.checkSetup)."
+        "contents": "Lamplighter runs AI coding agents on a schedule, each in its own copy of your repo, and keeps the results for you to review.\n[New loop](command:lamplighter.newLoop)\nStart from a ready-made loop such as \"Fix failing tests every night\".\n[Get started](command:lamplighter.openWalkthrough)\nNot sure your agents are ready? [Check setup](command:lamplighter.checkSetup).\nAlready have scheduled tasks? [Import them](command:lamplighter.importLoop)."
       },
       {
         "view": "lamplighter.runs",

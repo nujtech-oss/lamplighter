@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 - 2026-12-29
+
+- Plan limits on Home: how full your Claude Code and Codex limits are, when they reset, and where they are heading at the current pace. `lamp limits` shows the same in a terminal. Lamplighter asks Claude Code with its own `/usage` command, which uses no tokens, and reads Codex's session files. It changes no settings of either.
+- **Scheduled runs now wait for room, on by default.** When a run would not fit in what is left of a limit, the scheduler holds it and starts it once there is room, instead of letting it fail halfway. Home and the sidebar show what waits, why and until when. If the loop has a fallback agent with room, that agent does the run right away. Turn it off with `budget: { waitForLimit: false }`.
+- Keep room for yourself: `budget.keepFree` ("Keep % of each limit free for my own work") holds scheduled runs that would eat into your share, going by where the limit is heading.
+- Each run records how much of each limit went while it ran, and the scheduler uses the last five to judge whether the next one fits.
+- Copilot CLI and Cursor CLI do not report their limits, so loops that use them never wait. Neither do loops that pay by API key, or runs you start with Run now.
+
 ## 0.3.0 - 2026-12-23
 
 - Home: one page with what needs review, the last 14 days of runs, and every loop with its state, next run and spend against its weekly limit. A loop that can't run comes first and says why. Open it from the house icon in the Loops view.

@@ -41,6 +41,10 @@ export interface Budget {
   maxTokensPerRun: number;
   /** Skip runs during the provider's published peak window. */
   skipPeakHours: boolean;
+  /** Hold a scheduled run that would not fit in what is left of the plan's limits, until it does. */
+  waitForLimit: boolean;
+  /** Percent of each plan limit scheduled runs leave for the person's own work. */
+  keepFree: number;
 }
 
 export interface Guards {
@@ -134,6 +138,8 @@ export interface RunRecord {
   /** Tokens read from the prompt cache. Not counted against the token cap. */
   cachedTokens?: number;
   costUsd?: number;
+  /** Percent of each plan limit that went during the run, by window ("5h", "7d"). */
+  limitUse?: Record<string, number>;
   /** Copilot bills in premium requests, not tokens. */
   premiumRequests?: number;
   /** The run was ended early, by the person or by the loop's token cap. */

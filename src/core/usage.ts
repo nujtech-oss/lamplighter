@@ -1,6 +1,7 @@
 // Copyright 2026 Nujtech
 // SPDX-License-Identifier: Apache-2.0
 
+import { fromClaudeEvent, type LimitReading } from "./limits";
 import type { AgentId } from "./types";
 
 /** Tokens a run has used so far. */
@@ -51,6 +52,8 @@ export class UsageMeter {
   private final?: Usage;
   /** The agent has reported its closing result: there is nothing left to stop. */
   finished = false;
+  /** How full the plan's limits were when the agent said so, at the start of the run. */
+  limits: LimitReading[] = [];
 
   feed(chunk: string): void {
     this.buf += chunk;
@@ -89,6 +92,9 @@ export class UsageMeter {
       this.messages.set(id, { input: n(u.input_tokens) + n(u.cache_creation_input_tokens), cached: n(u.cache_read_input_tokens), output: n(u.output_tokens), chars });
     } else if (type === "system" && e.subtype === "thinking_tokens") {
       this.thinking += n(e.estimated_tokens_delta);
+    } else if (type === "rate_limit_event") {
+      const found = fromClaudeEvent(e, Date.now());
+      if (found.length) this.limits = found;
     } else if (type === "result") {
       this.finished = true;
       const u = (e.usage ?? {}) as Record<string, unknown>;

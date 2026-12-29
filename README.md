@@ -28,6 +28,7 @@ Lamplighter works with Claude Code, with early support for Codex, Copilot CLI an
 
 - **Safe to leave running.** Every change an agent makes goes through a secret scan, a check that new packages really exist, and a merge-conflict dry run before anything is committed or pushed. A run that fails a check is held for you, not pushed.
 - **Any agent you already use.** Claude Code, Codex, Copilot CLI or Cursor CLI, with your own accounts. Switch a loop to another agent with one setting. Claude Code is the tested one; the other three are early, so please report what breaks.
+- **Knows your plan limits.** See how full your Claude Code and Codex limits are and when they run out. A scheduled run that would not fit waits until it does, and you can keep a share free for your own work.
 - **Keeps going at a usage limit.** Name a second agent, and it takes over in the same working copy when the first one hits its limit.
 - **Spend you decide.** Each loop has its own runs-per-day and dollars-per-week limit, and can skip the provider's busy hours. The dollar limit needs the cost the agent reports, which today means Claude Code; the runs-per-day limit works with every agent.
 - **Watch it, or stop it.** See each step as the agent takes it, and stop a run with one click. A token limit can stop a Claude Code run that gets out of hand.
@@ -42,7 +43,7 @@ Lamplighter works with Claude Code, with early support for Codex, Copilot CLI an
 | Where it runs | Your machine, a fresh worktree per run | Often the vendor's cloud |
 | Spend control | Runs per day, per loop; dollars per week and tokens per run with Claude Code | Plan or account limits |
 | Before anything is pushed | Secret scan, package check, merge-conflict dry run | Varies by vendor |
-| At a usage limit | Another agent can take over the run | Waits for the limit to reset |
+| Near a usage limit | Waits until the run fits, or another agent takes over | Varies by vendor |
 | Review | An inbox in VS Code: diff, pull request, push, keep or discard | The vendor's app or web page |
 | Price | Free, Apache-2.0 | Part of the vendor's plan |
 
@@ -111,6 +112,15 @@ Each run shows what the agent did and why, every safety check with its result (p
 
 **Open pull request** pushes the run's branch and opens a pull request with the agent's summary and the check results.
 
+## Plan limits
+
+Home shows how full each Claude Code and Codex limit is, when it resets, and where it is heading at the current pace. The scheduler uses the same numbers:
+
+- **A run that would not fit waits.** Lamplighter learns how much of a limit each loop uses. If the next scheduled run needs more than is left, it is held and starts once there is room. Home says why and until when. **Run now** never waits.
+- **Your share stays yours.** Set **Keep % of each limit free for my own work** in the form, and scheduled runs leave that much for you.
+
+The numbers come from the agents themselves: Claude Code's `/usage` command, which uses no tokens, and Codex's session files, which are as recent as your last Codex session. Copilot CLI and Cursor CLI do not report limits, so their loops never wait. The forecast is an estimate from your pace so far.
+
 ## When an agent hits its limit
 
 Under **At its usage limit** in the form, tick the agents that may take over (`fallback` in the file). When the first agent stops on its usage limit, the next one gets the same task in the same working copy, with the changes made so far. The same safety checks run at the end. Your runs-per-day, dollar and token limits count the whole run, not each agent.
@@ -142,7 +152,7 @@ fallback: [codex]            # takes over at a usage limit; leave out for none
 compaction: early            # early | default | late | off
 branch: "agent/{loop}/{date}-{id}"
 git: { commit: true, push: false, openPr: false }
-budget: { maxRunsPerDay: 1, maxUsdPerWeek: 3, skipPeakHours: true, maxTokensPerRun: 0 }   # 0 = no limit
+budget: { maxRunsPerDay: 1, maxUsdPerWeek: 3, skipPeakHours: true, maxTokensPerRun: 0, keepFree: 20 }   # 0 = no limit; keepFree in %
 guards: { secretScan: true, packageCheck: true, conflictCheck: true }
 instructions: .lamplighter/instructions.md
 ---
@@ -164,6 +174,7 @@ lamp fix <run-id>          # follow-up run that resolves a held run's conflicts
 lamp list                  # every scheduled agent task Lamplighter can find
 lamp import <file>         # turn another scheduler's task into a paused loop
 lamp cleanup --dry-run     # which old working copies would be removed
+lamp limits                # how full your plan limits are, and what waits for them
 lamp doctor                # check agents, git, gh, the scheduler and every loop
 ```
 

@@ -127,6 +127,12 @@ Tick each line. If one fails, note what you saw and go on.
       its copy and branch after you confirm.
 - [ ] `lamp doctor` lists your agents and says what to fix.
 
+**Plan limits**
+
+- [ ] Home shows your Claude Code limits. They match what `/usage` says in Claude Code.
+- [ ] Set **Keep % of each limit free** to 90 on a scheduled loop and let its time come: the loop shows **Waiting** with the
+      reason. Set it back to 0: the run starts within 15 minutes.
+
 **Pull request and hand-over** (needs a GitHub test repo; hand-over also needs a second agent)
 
 - [ ] **Open pull request** on a finished run pushes its branch and opens the pull request. The button becomes

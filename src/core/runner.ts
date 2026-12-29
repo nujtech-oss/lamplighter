@@ -10,6 +10,7 @@ import { renderBranchName } from "./branchName";
 import { AGENT_CLI, resolveCommand, widenedPath } from "./agentPath";
 import { addWorktree, applyBranch, baseMoved, conflictCheck, git, removeWorktree, runDiff } from "./git";
 import { addedLines, blocks, checkPackages, gitActionAllowed, preRunChecks, registryExists, scanDiffForSecrets, summarizeGuards, type ExistsFn } from "./guards";
+import { limitUse, readLimits, watchesLimits, type LimitReading, type LimitStore, type ReadLimits } from "./limits";
 import { LineBuffer, parseLive, type LiveStep } from "./liveLog";
 import { parseLoopFile } from "./loopFile";
 import { preflight } from "./preflight";
@@ -131,6 +132,12 @@ export interface RunOptions {
   env?: NodeJS.ProcessEnv;
   /** Aborting stops the run the way the Stop button does (Ctrl+C in `lamp run`). */
   signal?: AbortSignal;
+  /** Where readings of the plan's limits are kept. Without it they are not read. */
+  limits?: LimitStore;
+  readLimits?: ReadLimits;
+  /** Agents to pass over because the run would not fit in their limit, and why. Set by the scheduler. */
+  skipAgents?: AgentId[];
+  skipReason?: string;
   /** Each step the agent takes, as it happens. */
   onStep?: (step: LiveStep) => void;
   /** How often to look for a stop request. */
@@ -212,7 +219,9 @@ export async function runLoop(opts: RunOptions): Promise<RunRecord> {
     return rec;
   }
   const loop = parsed.loop;
-  const base: RunRecord = { id, loop: loop.name, agent: loop.agent, startedAt: now.toISOString(), status: "running", runnerPid: process.pid };
+  const lineUp = [loop.agent, ...loop.fallback].filter((a) => !opts.skipAgents?.includes(a));
+  if (!lineUp.length) lineUp.push(loop.agent);
+  const base: RunRecord = { id, loop: loop.name, agent: lineUp[0]!, startedAt: now.toISOString(), status: "running", runnerPid: process.pid };
   // What the run page shows for every check, passes included.
   const reached = new Set<GuardCheckId>();
   let noChanges = false;
@@ -242,6 +251,7 @@ export async function runLoop(opts: RunOptions): Promise<RunRecord> {
   await opts.log.append(base);
 
   const findings: GuardFinding[] = [...pre];
+  if (lineUp[0] !== loop.agent) findings.push({ guard: "budget", severity: "warn", message: `${opts.skipReason ?? `${AGENT_CLI[loop.agent].label} is near its limit`}, so ${AGENT_CLI[lineUp[0]!].label} did this run` });
 
   // 2. Start from the freshest base we can see.
   const hasRemote = (await git(opts.repoRoot, ["remote", "get-url", remote])).code === 0;
@@ -257,7 +267,7 @@ export async function runLoop(opts: RunOptions): Promise<RunRecord> {
   let cwd = opts.repoRoot;
   let branch = (await git(opts.repoRoot, ["rev-parse", "--abbrev-ref", "HEAD"])).stdout.trim();
   if (loop.worktree.enabled) {
-    branch = renderBranchName(loop.branchTemplate, { loop: loop.name, agent: loop.agent, id, now, ticket: opts.ticket });
+    branch = renderBranchName(loop.branchTemplate, { loop: loop.name, agent: lineUp[0]!, id, now, ticket: opts.ticket });
     try {
       cwd = await addWorktree(opts.repoRoot, loop.worktree.baseDir, branch, startRef);
     } catch (e) {
@@ -317,9 +327,13 @@ export async function runLoop(opts: RunOptions): Promise<RunRecord> {
   let result: ExecResult = { code: 143, stdout: "", stderr: "", timedOut: false };
   let outcome: AgentOutcome = { ok: false, usageLimit: false, message: "no agent ran" };
   const limited: AgentId[] = [];
+  // How much of the plan's limits the run used, so the scheduler learns what this loop needs. Never holds up a run.
+  const store = watchesLimits(loop, opts.env) ? opts.limits : undefined;
+  const readNow = async (agent: AgentId): Promise<LimitReading[]> => (store ? (opts.readLimits ?? readLimits)(agent).catch(() => []) : []);
+  let limitsBefore: LimitReading[] = [];
   const totals: Partial<Record<"inputTokens" | "outputTokens" | "cachedTokens" | "costUsd" | "premiumRequests", number>> = {};
   try {
-    for (const agent of [loop.agent, ...loop.fallback]) {
+    for (const agent of lineUp) {
       const previous = limited.at(-1);
       let ask = prompt;
       if (previous) {
@@ -339,10 +353,12 @@ export async function runLoop(opts: RunOptions): Promise<RunRecord> {
         await opts.log.append(base);
       }
       // Model names do not carry over between vendors, so a fallback agent uses its own default.
-      const inv = buildInvocation(previous ? { ...loop, agent, model: "" } : loop, ask, opts.env ?? process.env);
+      const inv = buildInvocation(agent === loop.agent ? loop : { ...loop, agent, model: "" }, ask, opts.env ?? process.env);
       for (const u of inv.unsupported) findings.push({ guard: "budget", severity: "warn", message: u });
       const command = (await resolver(inv.command)) ?? inv.command;
       meter = new UsageMeter();
+      // Claude Code says so itself when it starts; Codex has it in its last session file.
+      if (agent === "codex") limitsBefore = await readNow(agent);
       const lines = { stdout: new LineBuffer(show), stderr: new LineBuffer(show) };
       if (stopped) result = { code: 143, stdout: "", stderr: "", timedOut: false };
       else {
@@ -380,6 +396,7 @@ export async function runLoop(opts: RunOptions): Promise<RunRecord> {
         premiumRequests: outcome.premiumRequests,
       }) as [keyof typeof totals, number | undefined][]) if (v !== undefined) totals[k] = (totals[k] ?? 0) + v;
       usedBefore = (totals.inputTokens ?? 0) + (totals.outputTokens ?? 0);
+      if (meter.limits.length) limitsBefore = meter.limits;
       if (stopped || !outcome.usageLimit) break;
       limited.push(agent);
     }
@@ -388,6 +405,8 @@ export async function runLoop(opts: RunOptions): Promise<RunRecord> {
     opts.signal?.removeEventListener("abort", onSignal);
   }
   await writing;
+  const limitsAfter = await readNow(base.agent);
+  await store?.add([...meter.limits, ...limitsAfter]).catch(() => undefined);
 
   // The agents that gave way to another one; when none could finish, the last to try is `agent`.
   const fallbackFrom = limited.filter((a) => a !== base.agent);
@@ -398,7 +417,7 @@ export async function runLoop(opts: RunOptions): Promise<RunRecord> {
   const total = usedBefore;
   if (cap > 0 && !stopped && total > cap) findings.push({ guard: "budget", severity: "warn", message: `used ${fmtTokens(total)} tokens, over this loop's limit of ${fmtTokens(cap)} a run; it was only known at the end` });
   if (loop.worktree.enabled) findings.push(...(await agentGitFindings(cwd, startCommit, branch, remote, tipsBefore)));
-  const usage = { ...totals, stopped, fallbackFrom: fallbackFrom.length ? fallbackFrom : undefined };
+  const usage = { ...totals, limitUse: limitUse(limitsBefore, limitsAfter), stopped, fallbackFrom: fallbackFrom.length ? fallbackFrom : undefined };
   const errorOutput = result.stderr.trim() ? scrubText(result.stderr.trim().split("\n").slice(-20).join("\n")).slice(0, 4000) : undefined;
   const common = { branch, worktree: cwd, exitCode: result.code, instructionsHash: instructions ? sha256(instructions) : undefined, summary: outcome.ok ? scrubText(outcome.message).slice(0, 4000) : undefined, ...usage };
   if (!outcome.ok) {

@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { LimitStore } from "../src/core/limits";
 import { parseLoopFile, serializeLoop } from "../src/core/loopFile";
 import { runLoop, type ExecFn, type ExecResult, type RunOptions } from "../src/core/runner";
 import { RunLog } from "../src/core/runLog";
@@ -114,5 +115,36 @@ describe("fallback on a usage limit", () => {
     const rec = await s.run({ claude: () => claudeLimit(), codex: () => (c.abort(), res({ code: 143 })), copilot: () => res({}) }, { signal: c.signal });
     expect(rec).toMatchObject({ status: "failed", stopped: "user", reason: "stopped by you" });
     expect(s.calls.map((x) => x.command)).toEqual(["claude", "codex"]);
+  });
+});
+
+describe("plan limits during a run", () => {
+  const usage = (pct: number) => [{ agent: "claude-code" as const, window: "5h", minutes: 300, at: Date.now(), usedPct: pct, resetsAt: 1798552200000 }];
+  const started = JSON.stringify({ type: "rate_limit_event", rate_limit_info: { unifiedWindows: { five_hour: { utilization: 0.2, resetsAt: 1798552200 } } } });
+  const claudeOk = res({ stdout: `${started}\n${JSON.stringify({ type: "result", subtype: "success", result: "Done.", usage: { input_tokens: 5, output_tokens: 5 } })}\n` });
+  const store = () => new LimitStore(join(mkdtempSync(join(tmpdir(), "ls-")), "limits.jsonl"));
+
+  it("records what the run used and keeps the readings", async () => {
+    const { run } = setup("agent: claude-code");
+    const limits = store();
+    const rec = await run({ claude: () => claudeOk }, { limits, readLimits: async () => usage(26) });
+    expect(rec.limitUse).toEqual({ "5h": 6 });
+    expect((await limits.all()).map((r) => r.usedPct)).toContain(26);
+  });
+  it("never lets a failed reading fail the run, and does not ask when the loop pays by key", async () => {
+    const { run } = setup("agent: claude-code");
+    expect((await run({ claude: () => claudeOk }, { limits: store(), readLimits: async () => { throw new Error("no"); } })).status).toBe("succeeded");
+    let asked = 0;
+    await run({ claude: () => claudeOk }, { limits: store(), env: { ANTHROPIC_API_KEY: "x" }, readLimits: async () => (asked++, []) });
+    expect(asked).toBe(0);
+  });
+  it("starts with the next agent when the scheduler passes the first one over", async () => {
+    const { run, calls } = setup("agent: claude-code\nfallback: [codex]");
+    const rec = await run({ codex: () => codexOk }, { skipAgents: ["claude-code"], skipReason: "Claude Code's 5-hour limit is 97% used" });
+    expect(rec).toMatchObject({ agent: "codex", status: "succeeded" });
+    expect(rec.fallbackFrom).toBeUndefined();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.args.join(" ")).not.toMatch(/opus|Another agent/);
+    expect(rec.guardFindings!.map((f) => f.message)).toContain("Claude Code's 5-hour limit is 97% used, so Codex CLI did this run");
   });
 });

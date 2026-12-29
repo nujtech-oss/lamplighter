@@ -62,7 +62,7 @@ The original scheduler still has the task. An import that was active would run i
 
 ## 2026-12-29: Plan limits come from the agents, not from logs
 
-Candlemark, an earlier tool, worked limits out from transcripts, a price table and a status line command added to the user's Claude Code settings. Claude Code now prints its limits at the start of every headless run and answers `claude -p "/usage"` without calling a model (checked with 2.1.352). So Lamplighter reads no transcripts, keeps no price list and edits no settings. The text of `/usage` is not a documented format: when it can't be read, the limit counts as unknown.
+Limits can be worked out from transcripts, a price table and a status line command added to the user's Claude Code settings. Claude Code now prints its limits at the start of every headless run and answers `claude -p "/usage"` without calling a model (checked with 2.1.352). So Lamplighter reads no transcripts, keeps no price list and edits no settings. The text of `/usage` is not a documented format: when it can't be read, the limit counts as unknown.
 
 ## 2026-12-29: Not knowing a limit never stops a run
 
@@ -74,7 +74,7 @@ A run that starts with 2% left fails halfway and wastes that 2%, so waiting is b
 
 ## 2026-12-29: Other agents' work is part of Lamplighter, not a tool of its own
 
-It was built first as a separate command line tool with a web page (Dawnlight). Reviewing is what people open Lamplighter for in the morning, and they should not have to look in two places. What moved is the list, the reasons and the decisions; the web server and its own configuration did not.
+It was built first as a separate command line tool with a web page. Reviewing is what people open Lamplighter for in the morning, and they should not have to look in two places. What moved is the list, the reasons and the decisions; the web server and its own configuration did not.
 
 ## 2026-12-29: Agent work means an agent's own branch, not any commit an agent helped with
 

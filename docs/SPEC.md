@@ -93,6 +93,18 @@ hourly, from the tick, as its own process: cleanup
 
 The JSON formats are not documented by their owners, so readers are tolerant and flag files they cannot read.
 
+## 3b. Agent work
+
+What other agents left to review, from the repos in the open folders (`lamp work`: the current and registered repos).
+
+- Local branches, and branches on `origin` without a local one, that match an agent's branch prefix or sit in its worktree folder. Last commit within 14 days, not contained in the base branch (merge, rebase or squash). `src/core/agentWork.ts` holds the table of agents.
+- Open pull requests by an agent's GitHub account, or by you from an agent's branch.
+- Left out: branches of runs in Lamplighter's own log.
+
+Risk is a sum of points, one reason each (`src/core/risk.ts`): high from 50, medium from 20. It sorts the list and nothing else. A secret found by the secret scan also blocks push and approve.
+
+Decisions are lines in `~/.lamplighter/decisions.jsonl`, the last one per item counts, and hold for the commit they were made on. A discarded branch is kept as `refs/lamplighter/discarded/<id>` for 30 days, then dropped by `lamp cleanup`.
+
 ## 4. Task list
 
 Done in this scaffold:
@@ -125,6 +137,7 @@ Next, in order:
 - [x] LL-30 Open pull request from the run page
 - [x] LL-31 `lamp doctor`
 - [x] LL-32 Plan limits: readings, forecast on Home, `lamp limits`, holding scheduled runs, `keepFree`
+- [x] LL-33 Agent work: other agents' branches and pull requests, "Where to look", decisions with undo, `lamp work`
 - [x] LL-16 Commit, push, open PR (GitHub via `gh` if present, else push only) gated by `gitActionAllowed`
 - [x] LL-17 "Fix conflict" follow-up run seeded with the conflicted files
 - [x] LL-21 Loop editor: `*.loop.md` opens as a form (custom text editor); edits keep comments and key order

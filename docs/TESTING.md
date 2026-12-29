@@ -133,6 +133,14 @@ Tick each line. If one fails, note what you saw and go on.
 - [ ] Set **Keep % of each limit free** to 90 on a scheduled loop and let its time come: the loop shows **Waiting** with the
       reason. Set it back to 0: the run starts within 15 minutes.
 
+**Agent work**
+
+- [ ] Make a branch such as `claude/test` with a commit that changes `package.json`. It shows up under **Agent work** and on
+      Home within a minute, and its page says it changes dependencies.
+- [ ] **Discard** removes the branch; **Undo** brings it back. **Mark reviewed** takes it off the list, and a new commit on the
+      branch puts it back.
+- [ ] With the GitHub CLI signed in, a pull request from that branch replaces it in the list. **Diff** opens each file.
+
 **Pull request and hand-over** (needs a GitHub test repo; hand-over also needs a second agent)
 
 - [ ] **Open pull request** on a finished run pushes its branch and opens the pull request. The button becomes

@@ -3,6 +3,7 @@
 
 import type { AgentId, GuardCheckId, GuardFinding, GuardResult, GuardState, LoopDefinition, RunRecord } from "./types";
 import { isProtected } from "./branchName";
+import { parseDiff, type AddedLine } from "./diff";
 
 // ---------- Budget and timing (before a run) ----------
 
@@ -89,42 +90,23 @@ export const SECRET_RULES: SecretRule[] = [
   { id: "stripe-live-key", re: /\b(sk|rk)_live_[A-Za-z0-9]{20,}\b/ },
   { id: "private-key-block", re: /-----BEGIN (RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY( BLOCK)?-----/ },
   { id: "jwt", re: /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/ },
+  { id: "gitlab-token", re: /\bglpat-[A-Za-z0-9_-]{20,}/ },
+  { id: "npm-token", re: /\bnpm_[A-Za-z0-9]{36}\b/ },
+  { id: "pypi-token", re: /\bpypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{50,}/ },
+  { id: "huggingface-token", re: /\bhf_[A-Za-z0-9]{34,}\b/ },
+  { id: "google-oauth-secret", re: /\bGOCSPX-[A-Za-z0-9_-]{28}/ },
+  { id: "sendgrid-key", re: /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}/ },
+  { id: "slack-webhook", re: /https:\/\/hooks\.slack\.com\/services\/T[A-Z0-9]+\/B[A-Z0-9]+\/[A-Za-z0-9]{20,}/ },
+  { id: "discord-webhook", re: /https:\/\/(ptb\.|canary\.)?discord(app)?\.com\/api\/webhooks\/\d+\/[A-Za-z0-9_-]{50,}/ },
 ];
 
 /** Characters used to hide instructions in rules files (the "rules file backdoor" attack). */
 export const HIDDEN_UNICODE = /[​-‏‪-‮⁠-⁤⁦-⁩﻿\u{E0000}-\u{E007F}]/u;
 const RULES_FILES = /(^|\/)(CLAUDE\.md|AGENTS\.md|\.cursorrules|\.cursor\/rules\/.*|\.github\/copilot-instructions\.md|\.lamplighter\/instructions\.md)$/;
 
-export interface AddedLine {
-  file: string;
-  line: number;
-  text: string;
-}
-
 /** Added lines from a unified diff (`git diff --unified=0` or default). */
 export function addedLines(diff: string): AddedLine[] {
-  const out: AddedLine[] = [];
-  let file = "";
-  let line = 0;
-  for (const raw of diff.split("\n")) {
-    if (raw.startsWith("+++ ")) {
-      file = raw.slice(4).replace(/^b\//, "").trim();
-      continue;
-    }
-    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
-    if (hunk) {
-      line = Number(hunk[1]);
-      continue;
-    }
-    if (!file || file === "/dev/null") continue;
-    if (raw.startsWith("+")) {
-      out.push({ file, line, text: raw.slice(1) });
-      line++;
-    } else if (!raw.startsWith("-") && !raw.startsWith("\\")) {
-      line++;
-    }
-  }
-  return out;
+  return parseDiff(diff).added;
 }
 
 /** Redact all but the first 4 characters of a match so findings can be logged safely. */

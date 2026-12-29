@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0 - 2026-12-29
+
+- **Agent work: review what other agents did, in one list.** Branches and pull requests from Claude Code, Codex, Copilot, Cursor, Jules, Devin, OpenHands and Aider now show up on Home and in a new "Agent work" view, also when Lamplighter did not start them and you have no loops. Merged work is left out, squash merges included.
+- "Where to look": each one lists what deserves a careful look, such as CI workflows, changed agent instructions, new dependencies, sign-in code, migrations, removed or skipped tests, conflicts, failing checks and leaked keys. The list is ordered by it. Lamplighter's own run pages show it too.
+- Decide from the page: open a pull request, approve on GitHub, mark reviewed, send back with a note, or discard. New commits bring an item back. Discard keeps the commits for 30 days, and Undo restores the branch and its working copy. Nothing is posted, pushed, closed or deleted without your click.
+- Work that looks like it holds a secret can't be pushed or approved from Lamplighter.
+- **With the GitHub CLI signed in, Lamplighter now reads the open pull requests of the repos you have open**, at most every ten minutes and only while Home or Agent work is on screen. Set `lamplighter.agentWork` to `local` to leave GitHub out, or to `off`.
+- `lamp work` prints the same list in a terminal.
+- The secret scan knows more keys: GitLab, npm, PyPI, Hugging Face, Google OAuth, SendGrid, and Slack and Discord webhooks.
+- Fixed: the secret scan and package check could miss an added line that starts with `++`, because it looks like a file header in a diff.
+
 ## 0.4.0 - 2026-12-29
 
 - Plan limits on Home: how full your Claude Code and Codex limits are, when they reset, and where they are heading at the current pace. `lamp limits` shows the same in a terminal. Lamplighter asks Claude Code with its own `/usage` command, which uses no tokens, and reads Codex's session files. It changes no settings of either.

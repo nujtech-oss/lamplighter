@@ -14,6 +14,9 @@ import { repoRoot } from "./core/git";
 import { importLoops, saveImported } from "./core/interop";
 import { forecast, LimitStore, REPORTS_LIMITS, windowLabel } from "./core/limits";
 import type { LiveStep } from "./core/liveLog";
+import { mergeWork, WorkScanner, type Gh } from "./core/agentWork";
+import { runCommand } from "./core/pullRequest";
+import { DecisionLog, dropOldBackups } from "./core/workDecisions";
 import { discover, SOURCE_LABELS } from "./core/inventory";
 import { parseLoopFile } from "./core/loopFile";
 import { conflictFollowUp, runLoop } from "./core/runner";
@@ -26,6 +29,7 @@ const HOME = os.homedir();
 const STATE_DIR = process.env.LAMPLIGHTER_HOME || path.join(HOME, ".lamplighter");
 const REGISTRY = path.join(STATE_DIR, "registry.json");
 const log = new RunLog(path.join(STATE_DIR, "runs"));
+const decisions = new DecisionLog(path.join(STATE_DIR, "decisions.jsonl"));
 const limits = new LimitStore(path.join(STATE_DIR, "limits.jsonl"));
 
 const HELP = `lamp: Lamplighter command line
@@ -39,6 +43,8 @@ const HELP = `lamp: Lamplighter command line
   lamp stop <run-id>          Stop a run that is going; its partial work is kept
   lamp runs                   Recent runs
   lamp limits [--json]        How full your Claude Code and Codex limits are, and where they are going
+  lamp work [--local] [--json]  Branches and pull requests other agents left to review, riskiest first.
+                              --local leaves GitHub out
   lamp import <file>          Turn another scheduler's task into a paused loop in this repo. Reads VS Code
       [--task N] [--name N]   *.automation.md, a Claude Desktop SKILL.md, and claude-code-scheduler or Claude
       [--agent A]             Code task files (.json; --task picks one, counting from 1)
@@ -230,6 +236,27 @@ async function main(): Promise<void> {
       for (const w of waiting) console.log(`waiting: ${w.name}: ${w.reason}${w.until ? `, until ${new Date(w.until).toLocaleString()}` : ""}`);
       return;
     }
+    case "work": {
+      const cwdRepo = await currentRepo().catch(() => undefined);
+      const roots = [...new Set([...(cwdRepo ? [cwdRepo] : []), ...(await loadRegistry(REGISTRY)).repos])];
+      if (!roots.length) throw new Error("run this inside a repo, or register one first: lamp register");
+      const scanner = new WorkScanner();
+      const o = { roots, runs: await log.recent(CLEANUP_MONTHS), decisions: await decisions.all() };
+      const repos = await scanner.local(o);
+      const ghPath = process.argv.includes("--local") ? undefined : await resolveCommand("gh");
+      const gh: Gh | undefined = ghPath ? (args, cwd) => runCommand(ghPath, args, cwd) : undefined;
+      const prs = gh ? await scanner.pullRequests(repos, o, gh) : { items: [], note: undefined };
+      const waiting = mergeWork(repos, prs.items, o.decisions).filter((i) => !i.decision);
+      if (process.argv.includes("--json")) return void console.log(JSON.stringify({ waiting, note: prs.note }, null, 2));
+      for (const i of waiting) {
+        console.log(`${i.risk.level.toUpperCase().padEnd(6)} ${i.title}`);
+        console.log(`       ${i.agent}, ${i.repo}, ${i.pr ? i.pr.url : i.branch}`);
+        for (const r of i.risk.reasons) console.log(`       - ${r.message}`);
+      }
+      if (!waiting.length) console.log("Nothing from other agents to review.");
+      if (prs.note) console.error(prs.note);
+      return;
+    }
     case "import": {
       if (!a1) throw new Error("usage: lamp import <file> [--task N] [--name N] [--agent A]");
       const agent = arg("--agent");
@@ -254,6 +281,7 @@ async function main(): Promise<void> {
         const problem = dry ? undefined : await cleanUp(item, log);
         console.log(`${problem ? "kept" : dry ? "would remove" : "removed"} ${item.worktree} (${problem ?? what})`);
       }
+      if (!dry) await dropOldBackups(decisions);
       if (!plan.items.length) console.log(plan.copies ? `Nothing to clean up. ${plan.copies} working cop${plan.copies === 1 ? "y is" : "ies are"} still in use.` : "Nothing to clean up.");
       return;
     }

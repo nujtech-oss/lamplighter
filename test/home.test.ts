@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RunRecord } from "../src/core/types";
+import type { WorkItem } from "../src/core/agentWork";
+import { workPageHtml } from "../src/views/workPage";
 import { homeBody, runsPerDay, type HomeData } from "../src/views/homePage";
 
 const now = new Date(2026, 11, 23, 12, 0);
@@ -7,7 +9,7 @@ const run = (o: Partial<RunRecord> & { hoursAgo?: number }): RunRecord => {
   const at = new Date(now.getTime() - (o.hoursAgo ?? 1) * 3_600_000).toISOString();
   return { id: Math.random().toString(16).slice(2, 10), loop: "nightly", agent: "claude-code", status: "succeeded", startedAt: at, finishedAt: at, ...o };
 };
-const data = (o: Partial<HomeData> = {}): HomeData => ({ schedulerOn: true, loops: [{ name: "nightly", file: "/r/n.loop.md", agent: "claude-code", enabled: true, schedule: "Daily at 13:00", next: new Date(2026, 11, 23, 13, 0), maxUsdPerWeek: 5 }], review: [], runs: [], limits: [], copies: 0, removable: 0, now, ...o });
+const data = (o: Partial<HomeData> = {}): HomeData => ({ schedulerOn: true, loops: [{ name: "nightly", file: "/r/n.loop.md", agent: "claude-code", enabled: true, schedule: "Daily at 13:00", next: new Date(2026, 11, 23, 13, 0), maxUsdPerWeek: 5 }], review: [], work: [], runs: [], limits: [], copies: 0, removable: 0, now, ...o });
 
 describe("runs per day", () => {
   it("counts by calendar day and outcome, leaving out skipped and running ones", () => {
@@ -65,5 +67,38 @@ describe("Home page", () => {
     expect(h).toContain(">Waiting</span>");
     expect(h).toContain("5-hour limit is 97% used. Starts 14:00, or sooner if there is room.");
     expect(homeBody(data({ loops: [l], schedulerOn: false }))).not.toContain("Waiting");
+  });
+});
+
+describe("other agents' work", () => {
+  const x = '"><img src=x onerror=1>';
+  const item: WorkItem = { id: "w1", branchId: "w1", agent: "Codex", repo: "shop", root: "/r", branch: "codex/ci", base: "main", head: "a".repeat(40), local: true, title: "Speed up CI", updatedAt: now.toISOString(), files: [{ path: ".github/workflows/ci.yml", kind: "M", additions: 4, deletions: 1 }], risk: { score: 60, level: "high", reasons: [{ id: "ci", points: 25, message: "Changes CI or release workflows: ci.yml" }] }, leaks: false };
+  const page = (o: Partial<WorkItem> = {}, github = true) => workPageHtml("csp", "n", { ...item, ...o }, { github });
+
+  it("shows on Home with the reason to look, also before there is a loop", () => {
+    for (const h of [homeBody(data({ work: [item] })), homeBody(data({ loops: [], work: [item] }))]) {
+      expect(h).toContain("Speed up CI");
+      expect(h).toContain("Changes CI or release workflows");
+      expect(h).toContain('data-act="openWork" data-arg="w1"');
+    }
+    expect(homeBody(data({ work: Array(7).fill(item) }))).toContain("And 2 more under Agent work");
+  });
+
+  it("offers what fits: a branch, a pull request, a leak, a decision", () => {
+    const has = (h: string) => [...h.matchAll(/data-do="(\w+)"/g)].map((m) => m[1]);
+    const pr = { number: 7, url: "https://github.com/a/b/pull/7", repo: "a/b", draft: false, author: "x", checks: "pass" as const, fork: false };
+    expect(has(page())).toEqual(["refresh", "pr", "reviewed", "discard", "back"]);
+    expect(has(page({}, false))).toEqual(["refresh", "reviewed", "discard", "back"]);
+    expect(has(page({ local: false }))).toEqual(["refresh", "pr", "reviewed", "back"]);
+    expect(has(page({ pr, worktree: "/w" }))).toEqual(["refresh", "approve", "view", "reviewed", "open", "discard", "back"]);
+    expect(has(page({ leaks: true }))).not.toContain("pr");
+    expect(has(page({ leaks: true, pr }))).not.toContain("approve");
+    expect(has(page({ decision: { itemId: "w1", verdict: "reviewed", at: "", outcome: "Marked reviewed", title: "", repo: "", root: "", branch: "", head: "" } }))).toEqual(["refresh", "undo"]);
+  });
+
+  it("escapes everything that comes from branches and GitHub", () => {
+    const evil = { title: x, summary: x, branch: x, base: x, repo: x, root: x, worktree: x, agent: x, files: [{ path: x, kind: "M" as const, additions: 1, deletions: 0 }], risk: { score: 1, level: "low" as const, reasons: [{ id: x, points: 1, message: x }] } };
+    expect(page({ ...evil, pr: { number: 1, url: x, repo: x, draft: true, author: x, checks: "fail", fork: false } })).not.toContain("<img");
+    expect(homeBody(data({ work: [{ ...item, ...evil, id: x }] }))).not.toContain("<img");
   });
 });

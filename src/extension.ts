@@ -18,10 +18,12 @@ import { archiveTarget, lamplighterDir, loopLocation, restoreTarget } from "./co
 import { preflight, type PreflightIssue } from "./core/preflight";
 import { RunLog } from "./core/runLog";
 import { loadRegistry, saveRegistry, SCHEDULER_MARKER } from "./core/scheduler";
+import { DecisionLog } from "./core/workDecisions";
 import { TEMPLATES } from "./core/templates";
 import type { AgentId, InventoryEntry, RunRecord } from "./core/types";
 import { Home } from "./views/home";
 import { LoopEditorProvider } from "./views/loopEditor";
+import { WorkInbox, type WorkNode } from "./views/workInbox";
 import { showRun, type RunPanelHost } from "./views/runPanel";
 import { needsReview, newlyFinished, runNotice } from "./views/inbox";
 import { LoopsTree, runOf, RunsTree, type RunNode } from "./views/trees";
@@ -203,6 +205,19 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   };
 
+  // ---------- other agents' work ----------
+  const work: WorkInbox = new WorkInbox(
+    {
+      roots: async () => [...new Set((await Promise.all((vscode.workspace.workspaceFolders ?? []).map((f) => findRepos(f.uri.fsPath)))).flat())],
+      runs: () => runLog().recent(CLEANUP_MONTHS),
+      mode: () => cfg().get<"all" | "local" | "off">("agentWork", "all"),
+      shown: () => home.visible,
+      changed: () => void home.refresh(),
+    },
+    new DecisionLog(path.join(STATE_DIR, "decisions.jsonl")),
+  );
+  context.subscriptions.push(work);
+
   // ---------- home ----------
   // Planning a clean-up asks git about every working copy, so Home reuses the answer for a while.
   let plan: { at: number; value: CleanupPlan } | undefined;
@@ -227,6 +242,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const home: Home = new Home({
     data: async () => {
       void askLimits().catch(() => undefined);
+      void work.poll();
       const now = new Date();
       const waiting = Object.values((await loadRegistry(REGISTRY)).waiting ?? {});
       const recent = (await runLog().recent()).filter((r) => !hiddenRuns.has(r.id));
@@ -255,6 +271,7 @@ export function activate(context: vscode.ExtensionContext): void {
         schedulerOn: await schedulerOn(),
         loops: loopsNow.map((l) => ({ ...l, repo: many ? l.repo : undefined })),
         review: recent.filter((r) => needsReview(r, hiddenRuns, seenRuns)),
+        work: work.waiting(),
         runs: recent,
         limits: forecast(await limitStore.all(), now.getTime()),
         copies: p.copies,
@@ -267,6 +284,9 @@ export function activate(context: vscode.ExtensionContext): void {
         case "openLoop":
         case "runNow":
           if (arg && entries.some((e) => e.managed && e.file === arg)) await vscode.commands.executeCommand(`lamplighter.${name}`, { file: arg });
+          return;
+        case "openWork":
+          if (arg) await work.open(arg);
           return;
         case "openRun": {
           const rec = arg ? await latestRun(arg) : undefined;
@@ -789,7 +809,10 @@ export function activate(context: vscode.ExtensionContext): void {
   watcher.onDidDelete(() => void refresh());
   context.subscriptions.push(watcher);
   // Scheduled runs happen in another process; pick up their results.
-  const timer = setInterval(() => void refreshRuns(), 20_000);
+  const timer = setInterval(() => {
+    void refreshRuns();
+    void work.poll();
+  }, 20_000);
   context.subscriptions.push({ dispose: () => clearInterval(timer) });
 
   const cmd = (id: string, fn: (...args: never[]) => unknown) => context.subscriptions.push(vscode.commands.registerCommand(id, fn));
@@ -797,6 +820,10 @@ export function activate(context: vscode.ExtensionContext): void {
   cmd("lamplighter.newLoop", () => newLoop());
   cmd("lamplighter.home", () => home.show());
   cmd("lamplighter.importLoop", (arg?: { entry?: InventoryEntry }) => importLoop(arg?.entry));
+  cmd("lamplighter.openWork", (id?: string) => (typeof id === "string" ? work.open(id) : undefined));
+  cmd("lamplighter.refreshWork", () => work.poll(true));
+  cmd("lamplighter.undoWork", (node?: WorkNode) => (node?.kind === "decision" ? work.undo(node.decision) : undefined));
+  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration("lamplighter.agentWork") && void work.poll(true)));
   cmd("lamplighter.cleanUp", () => cleanUpCopies());
   cmd("lamplighter.openLoop", async (arg: EntryArg) => {
     const file = fileOf(arg);

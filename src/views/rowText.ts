@@ -42,6 +42,8 @@ export interface RowInput {
   cantRun?: string;
   /** The scheduler is off, so a scheduled loop will not fire on its own. */
   schedulerOff?: boolean;
+  /** Held by the scheduler until this time (or until there is room, when the time is not known). */
+  waiting?: { until?: string };
   repo?: string;
   name: string;
 }
@@ -62,6 +64,7 @@ export function loopRowText(row: RowInput, runs: RunRecord[], now: Date): string
   else if (!row.enabled) parts.push("paused");
   else if (!row.cron || row.cron === "manual") parts.push("manual");
   else if (row.schedulerOff) parts.push("scheduler off");
+  else if (row.waiting) parts.push(row.waiting.until ? `waiting until ${whenShort(new Date(row.waiting.until), now)}` : "waiting for its limit");
   else {
     const next = nextRuns(row.cron, now, 1)[0];
     parts.push(next ? `next ${whenShort(next, now)}` : "no upcoming run");

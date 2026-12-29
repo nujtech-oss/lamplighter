@@ -249,6 +249,8 @@ function render() {
       sw('g3','Check for merge conflicts before pushing',L.guards.conflictCheck)+'</div>'+
     '<label>Runs per day</label><div><input type="number" id="mpd" min="0" value="'+L.budget.maxRunsPerDay+'"></div>'+
     '<label>Spend per week</label><div class="row"><span>$</span><input type="number" id="usd" min="0" step="1" value="'+L.budget.maxUsdPerWeek+'"><span class="sub">0 means no limit</span></div>'+
+    '<label>Plan limits</label><div>'+sw('wait','Wait when a scheduled run would not fit in what is left of the plan',L.budget.waitForLimit,'It starts as soon as there is room. Works with Claude Code and Codex, which report their limits. Run now never waits.')+
+      (L.budget.waitForLimit?'<div class="row" style="margin-top:8px"><span>Keep</span><input type="number" id="free" min="0" max="90" step="5" value="'+L.budget.keepFree+'"><span>% of each limit free for my own work</span></div>':'')+'</div>'+
     '<label>Tokens per run</label><div><div class="row"><input type="number" id="tok" min="0" step="10000" value="'+L.budget.maxTokensPerRun+'"><span class="sub">0 means no limit</span></div><div class="help">'+(L.agent === 'claude-code' ? 'Stops the agent part-way and keeps its unfinished work for you. Claude Code uses 25,000 to 40,000 before it starts on the task.' : 'This agent reports tokens only at the end, so going over is noted after the run, not stopped.')+'</div></div>'+
     '<label>After a run</label><div style="display:flex;flex-direction:column;gap:8px">'+
       sw('gc','Commit the changes',L.git.commit)+
@@ -315,6 +317,8 @@ function render() {
   tog("gc", ["git","commit"], (on) => on ? [] : [{ path: ["git","push"], value: false }, { path: ["git","openPr"], value: false }]);
   tog("gp", ["git","push"], (on) => on ? [] : [{ path: ["git","openPr"], value: false }]);
   tog("gpr", ["git","openPr"]);
+  tog("wait", ["budget","waitForLimit"]);
+  text("free", (v) => v !== "" && set(["budget","keepFree"], Math.min(90, Math.max(0, Number(v)))));
   tog("peak", ["budget","skipPeakHours"]);
   tog("g1", ["guards","secretScan"]); tog("g2", ["guards","packageCheck"]); tog("g3", ["guards","conflictCheck"]);
 

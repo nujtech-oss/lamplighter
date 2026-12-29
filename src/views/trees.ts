@@ -4,6 +4,7 @@
 import * as vscode from "vscode";
 import { SOURCE_LABELS } from "../core/inventory";
 import type { PreflightIssue } from "../core/preflight";
+import type { WaitingLoop } from "../core/scheduler";
 import type { InventoryEntry, RunRecord, SourceKind } from "../core/types";
 import { groupRuns, needsReview, type RunGroup } from "./inbox";
 import { loopRowText, loopStats } from "./rowText";
@@ -16,6 +17,12 @@ export class LoopsTree implements vscode.TreeDataProvider<LoopNode> {
   private entries: InventoryEntry[] = [];
   private issues = new Map<string, PreflightIssue[]>();
   private runs: RunRecord[] = [];
+  private waiting = new Map<string, WaitingLoop>();
+
+  /** Loops the scheduler holds until they fit in a limit, by loop file. */
+  setWaiting(waiting: WaitingLoop[]): void {
+    this.waiting = new Map(waiting.map((w) => [w.loopFile, w]));
+  }
 
   set(entries: InventoryEntry[], issues?: Map<string, PreflightIssue[]>, runs?: RunRecord[]): void {
     this.entries = entries;
@@ -80,8 +87,9 @@ export class LoopsTree implements vscode.TreeDataProvider<LoopNode> {
     const warns = issues.filter((i) => i.level === "warn" && i.action !== "turnOnScheduler");
     const manyRepos = new Set(this.entries.filter((x) => x.source === "lamplighter").map((x) => x.repo)).size > 1;
     const now = new Date();
+    const waiting = this.waiting.get(e.file);
     item.description = e.managed
-      ? loopRowText({ enabled: e.enabled, cron: e.cron, cantRun: errors[0]?.message, schedulerOff, repo: manyRepos ? e.repo : undefined, name: e.name }, this.runs, now)
+      ? loopRowText({ enabled: e.enabled, cron: e.cron, cantRun: errors[0]?.message, schedulerOff, waiting, repo: manyRepos ? e.repo : undefined, name: e.name }, this.runs, now)
       : e.enabled
         ? e.schedule || "schedule kept elsewhere"
         : "paused";
@@ -90,6 +98,7 @@ export class LoopsTree implements vscode.TreeDataProvider<LoopNode> {
       [
         `**${e.name}**${e.schedule ? ` · ${e.schedule}` : ""}`,
         e.file,
+        waiting ? `Waiting: ${waiting.reason}.` : "",
         stats?.last ? `Last run: ${stats.last.resolution ?? stats.last.status}, ${new Date(stats.last.startedAt).toLocaleString()}${stats.last.reason ? `. ${stats.last.reason}` : ""}` : "",
         stats?.spentWeek ? `Spent in the last 7 days: $${stats.spentWeek.toFixed(2)}` : "",
         ...e.warnings.map((w) => `- ${w}`),

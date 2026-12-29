@@ -4,7 +4,9 @@
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
 import { nextRuns } from "./cron";
+import { expectedUse, forecast, roomFor, watchesLimits, type LimitReading } from "./limits";
 import { parseLoopFile } from "./loopFile";
+import type { AgentId, RunRecord } from "./types";
 
 /**
  * One OS job per machine runs `lamp tick` every minute. The tick reads every registered repo's loops and
@@ -19,6 +21,22 @@ export interface Registry {
   lastChecked: Record<string, string>;
   /** Last time old working copies were cleaned up, ISO time. */
   lastCleanup?: string;
+  /** Scheduled runs held until they fit in the plan's limits, keyed like `lastChecked`. */
+  waiting?: Record<string, WaitingLoop>;
+}
+
+export interface WaitingLoop {
+  repo: string;
+  loopFile: string;
+  name: string;
+  /** The scheduled time the held run stands for, ISO time. */
+  scheduledFor: string;
+  /** Why it waits, as shown to the person. */
+  reason: string;
+  /** When the limit in the way resets, if known. */
+  until?: string;
+  /** When to look again. */
+  checkAt: string;
 }
 
 export const MAX_CATCH_UP_MS = 7 * 24 * 3600 * 1000;
@@ -26,7 +44,7 @@ export const MAX_CATCH_UP_MS = 7 * 24 * 3600 * 1000;
 export async function loadRegistry(file: string): Promise<Registry> {
   try {
     const r = JSON.parse(await fs.readFile(file, "utf8")) as Partial<Registry>;
-    return { version: 1, repos: Array.isArray(r.repos) ? r.repos : [], lastChecked: r.lastChecked ?? {}, ...(typeof r.lastCleanup === "string" ? { lastCleanup: r.lastCleanup } : {}) };
+    return { version: 1, repos: Array.isArray(r.repos) ? r.repos : [], lastChecked: r.lastChecked ?? {}, ...(r.waiting && typeof r.waiting === "object" ? { waiting: r.waiting } : {}), ...(typeof r.lastCleanup === "string" ? { lastCleanup: r.lastCleanup } : {}) };
   } catch {
     return { version: 1, repos: [], lastChecked: {} };
   }
@@ -81,6 +99,66 @@ export async function dueLoops(reg: Registry, now: Date): Promise<DueLoop[]> {
     }
   }
   return due;
+}
+
+/** Limits can free up early (the person stops working, or changes plan), so a held run is looked at this often. */
+const RECHECK_MS = 15 * 60 * 1000;
+
+export interface LimitGate {
+  runs: RunRecord[];
+  /** Readings for these agents, no older than a few minutes. Only called when a loop needs them. */
+  readings: (agents: AgentId[]) => Promise<LimitReading[]>;
+  env?: NodeJS.ProcessEnv;
+}
+
+export interface GatedLoop extends DueLoop {
+  /** Agents to pass over, because the run does not fit in their limit but does in the next one's. */
+  skip: AgentId[];
+  reason?: string;
+}
+
+/**
+ * Sort due and waiting loops into those that start now and those that wait for room in the plan's limits.
+ * A held run is dropped when its loop is paused, archived, edited to manual or has run since, when a newer
+ * scheduled time takes its place, and after 7 days.
+ */
+export async function gateByLimits(due: DueLoop[], waiting: Record<string, WaitingLoop>, now: Date, gate: LimitGate): Promise<{ start: GatedLoop[]; waiting: Record<string, WaitingLoop> }> {
+  const start: GatedLoop[] = [];
+  const still: Record<string, WaitingLoop> = {};
+  const reserved: Record<string, number> = {};
+  const key = (d: { repo: string; name: string }) => `${d.repo}::${d.name}`;
+  const held = Object.entries(waiting)
+    .filter(([k]) => !due.some((d) => key(d) === k))
+    .map(([, w]): DueLoop & { was: WaitingLoop } => ({ repo: w.repo, loopFile: w.loopFile, name: w.name, scheduledFor: new Date(w.scheduledFor), catchUp: true, was: w }));
+  // Those that have waited go first.
+  for (const d of [...held.sort((a, b) => a.scheduledFor.getTime() - b.scheduledFor.getTime()), ...due] as (DueLoop & { was?: WaitingLoop })[]) {
+    const text = await fs.readFile(d.loopFile, "utf8").catch(() => "");
+    const loop = parseLoopFile(text, path.basename(d.loopFile, ".loop.md")).loop;
+    if (d.was) {
+      const ranSince = gate.runs.some((r) => r.loop === d.name && r.status !== "skipped" && (!r.repoRoot || r.repoRoot === d.repo) && new Date(r.startedAt) > d.scheduledFor);
+      if (!loop || !loop.enabled || loop.schedule === "manual" || ranSince || now.getTime() - d.scheduledFor.getTime() > MAX_CATCH_UP_MS) continue;
+      if (new Date(d.was.checkAt) > now) {
+        still[key(d)] = d.was;
+        continue;
+      }
+    }
+    const { was: _was, ...plain } = d;
+    if (!loop || !watchesLimits(loop, gate.env)) {
+      start.push({ ...plain, skip: [] });
+      continue;
+    }
+    const limits = forecast(await gate.readings([loop.agent, ...loop.fallback]), now.getTime());
+    const v = roomFor(loop, limits, gate.runs, reserved);
+    if (v.agent) {
+      // Its use will not show in the readings for a while, so the next loop in this minute has to count it.
+      for (const f of limits) if (f.agent === v.agent) reserved[`${f.agent} ${f.window}`] = (reserved[`${f.agent} ${f.window}`] ?? 0) + expectedUse(loop, v.agent, f.window, gate.runs);
+      start.push({ ...plain, skip: v.skip, reason: v.reason });
+    } else {
+      const again = Math.min(now.getTime() + RECHECK_MS, v.until ? v.until + 60_000 : Infinity);
+      still[key(d)] = { repo: d.repo, loopFile: d.loopFile, name: d.name, scheduledFor: d.scheduledFor.toISOString(), reason: v.reason ?? "", ...(v.until ? { until: new Date(v.until).toISOString() } : {}), checkAt: new Date(again).toISOString() };
+    }
+  }
+  return { start, waiting: still };
 }
 
 // ---------- OS job definitions ----------

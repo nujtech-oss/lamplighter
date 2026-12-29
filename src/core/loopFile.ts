@@ -148,6 +148,8 @@ export function parseLoopFile(text: string, fallbackName = ""): ParseResult {
       maxUsdPerWeek: num(budget.maxUsdPerWeek, 0),
       maxTokensPerRun: num(budget.maxTokensPerRun, 0),
       skipPeakHours: bool(budget.skipPeakHours, false),
+      waitForLimit: bool(budget.waitForLimit, true),
+      keepFree: num(budget.keepFree, 0),
     },
     guards: {
       secretScan: bool(guards.secretScan, true),
@@ -160,6 +162,7 @@ export function parseLoopFile(text: string, fallbackName = ""): ParseResult {
     prompt: parts.body.trim(),
   };
 
+  if (loop.budget.keepFree > 90) errors.push("budget.keepFree must be 90 or less, or no run would ever fit");
   if (loop.git.openPr && !loop.git.push) errors.push("git.openPr needs git.push: true");
   if (loop.git.push && !loop.git.commit) errors.push("git.push needs git.commit: true");
   if (!loop.prompt) errors.push("the prompt (the text under the frontmatter) is empty");

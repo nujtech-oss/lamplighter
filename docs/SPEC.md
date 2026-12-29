@@ -36,6 +36,8 @@ One file per loop: `.lamplighter/<name>.loop.md`. YAML frontmatter, then the pro
 | `budget.maxUsdPerWeek` | number | `0` (off) | Rolling 7 days, from run records |
 | `budget.maxTokensPerRun` | number | `0` (off) | Input plus output, cached tokens not counted. Claude Code: estimated from the stream and stopped once over. Other CLIs: noted after the run, where they report usage |
 | `budget.skipPeakHours` | bool | `false` | Anthropic: weekdays 05:00 to 11:00 Pacific |
+| `budget.waitForLimit` | bool | `true` | The scheduler holds a run that would not fit in what is left of a plan limit. No effect with an API key, on Run now, or for agents that do not report limits |
+| `budget.keepFree` | percent, 0 to 90 | `0` | Hold scheduled runs that would leave less than this free when the limit resets |
 | `guards.secretScan` | bool | `true` | |
 | `guards.packageCheck` | bool | `true` | npm and PyPI in v0.1 |
 | `guards.conflictCheck` | bool | `true` | Dry-run merge into `baseBranch` |
@@ -64,6 +66,13 @@ fire (OS scheduler or Run now)
   -> any block: status "held", keep branch local, offer "fix conflict" follow-up run
   -> else push / open PR if allowed -> status "succeeded"
   -> append RunRecord (scrubbed)
+
+before a scheduled fire, in the tick: plan limits
+  -> read limits (at most 5 minutes old): Claude Code `-p /usage`; Codex, the last `token_count` event in its session files
+  -> need = the most this loop used in its last five runs (first run: 5% of a 5-hour limit, 1% of a weekly one)
+  -> fits if used + need <= 100, and, with keepFree, max(used, forecast at reset) + need <= 100 - keepFree
+  -> the first of agent + fallback that fits, or whose limits are not known, gets the run
+  -> none: kept in registry.json under `waiting`, looked at again every 15 minutes and just after the reset. Dropped when the loop is paused, has run since or is 7 days late; a newer fire replaces it
 
 hourly, from the tick, as its own process: cleanup
   -> only worktrees git lists, on the run's own branch, with a clean status, whose loop file can be read (or is gone)
@@ -115,6 +124,7 @@ Next, in order:
 - [x] LL-29 `fallback` agents at a usage limit
 - [x] LL-30 Open pull request from the run page
 - [x] LL-31 `lamp doctor`
+- [x] LL-32 Plan limits: readings, forecast on Home, `lamp limits`, holding scheduled runs, `keepFree`
 - [x] LL-16 Commit, push, open PR (GitHub via `gh` if present, else push only) gated by `gitActionAllowed`
 - [x] LL-17 "Fix conflict" follow-up run seeded with the conflicted files
 - [x] LL-21 Loop editor: `*.loop.md` opens as a form (custom text editor); edits keep comments and key order

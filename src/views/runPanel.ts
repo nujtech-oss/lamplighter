@@ -5,6 +5,7 @@ import { promises as fs } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
+import { windowLabel } from "../core/limits";
 import { git } from "../core/git";
 import { AGENT_CLI } from "../core/agentPath";
 import type { LiveStep } from "../core/liveLog";
@@ -306,6 +307,7 @@ ${rec.worktree ? `<div>Working copy</div><div class="mono">${esc(rec.worktree)}$
 ${rec.fallbackFrom?.length ? `<div>Agents</div><div>${esc([...rec.fallbackFrom, rec.agent].map((a) => AGENT_CLI[a].label).join(", then "))}</div>` : ""}
 ${rec.startCommit ? `<div>Started from</div><div class="mono">${esc(rec.startCommit.slice(0, 10))}</div>` : ""}
 ${rec.inputTokens !== undefined ? `<div>Tokens</div><div>${rec.inputTokens.toLocaleString()} in · ${(rec.outputTokens ?? 0).toLocaleString()} out${rec.cachedTokens ? ` · ${rec.cachedTokens.toLocaleString()} read from cache` : ""}${rec.stopped ? " (estimate)" : ""}</div>` : ""}
+${rec.limitUse ? `<div>Plan limits</div><div>${esc(Object.entries(rec.limitUse).map(([w, p]) => `${p}% of the ${windowLabel(w)}`).join(" · "))} went during this run</div>` : ""}
 ${rec.premiumRequests !== undefined ? `<div>Premium requests</div><div>${rec.premiumRequests}</div>` : ""}
 ${rec.exitCode !== undefined ? `<div>Exit code</div><div>${rec.exitCode}</div>` : ""}
 </div></section>

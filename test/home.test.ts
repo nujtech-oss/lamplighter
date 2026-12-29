@@ -7,7 +7,7 @@ const run = (o: Partial<RunRecord> & { hoursAgo?: number }): RunRecord => {
   const at = new Date(now.getTime() - (o.hoursAgo ?? 1) * 3_600_000).toISOString();
   return { id: Math.random().toString(16).slice(2, 10), loop: "nightly", agent: "claude-code", status: "succeeded", startedAt: at, finishedAt: at, ...o };
 };
-const data = (o: Partial<HomeData> = {}): HomeData => ({ schedulerOn: true, loops: [{ name: "nightly", file: "/r/n.loop.md", agent: "claude-code", enabled: true, schedule: "Daily at 13:00", next: new Date(2026, 11, 23, 13, 0), maxUsdPerWeek: 5 }], review: [], runs: [], copies: 0, removable: 0, now, ...o });
+const data = (o: Partial<HomeData> = {}): HomeData => ({ schedulerOn: true, loops: [{ name: "nightly", file: "/r/n.loop.md", agent: "claude-code", enabled: true, schedule: "Daily at 13:00", next: new Date(2026, 11, 23, 13, 0), maxUsdPerWeek: 5 }], review: [], runs: [], limits: [], copies: 0, removable: 0, now, ...o });
 
 describe("runs per day", () => {
   it("counts by calendar day and outcome, leaving out skipped and running ones", () => {
@@ -49,5 +49,21 @@ describe("Home page", () => {
     const r = run({ loop: x, summary: x, reason: x });
     const h = homeBody(data({ loops: [{ ...data().loops[0]!, name: x, file: x, repo: x, problem: x }], runs: [r, { ...r, id: x, status: "failed" }], review: [r] }));
     expect(h).not.toContain("<img");
+  });
+
+  it("shows how full the plan's limits are, and which loops wait for one", () => {
+    const limits = [
+      { agent: "claude-code" as const, window: "5h", usedPct: 80, projectedPct: 130, runsOutAt: new Date(2026, 11, 23, 12, 45).getTime(), resetsAt: new Date(2026, 11, 23, 14, 0).getTime(), readAt: now.getTime() },
+      { agent: "claude-code" as const, window: "7d", usedPct: 16, projectedPct: 55, resetsAt: new Date(2026, 11, 26, 9, 0).getTime(), readAt: now.getTime() },
+      { agent: "claude-code" as const, window: "7d-opus", usedPct: 0, projectedPct: 0, readAt: now.getTime() },
+    ];
+    const l = { ...data().loops[0]!, waiting: { reason: "Claude Code's 5-hour limit is 97% used", until: new Date(2026, 11, 23, 14, 0).toISOString() } };
+    const h = homeBody(data({ limits, loops: [l] }));
+    expect(h).toContain("at this pace full 12:45, resets 14:00");
+    expect(h).toContain("resets Sat 09:00 · about 55% by then");
+    expect(h).not.toContain("for opus");
+    expect(h).toContain(">Waiting</span>");
+    expect(h).toContain("5-hour limit is 97% used. Starts 14:00, or sooner if there is room.");
+    expect(homeBody(data({ loops: [l], schedulerOn: false }))).not.toContain("Waiting");
   });
 });

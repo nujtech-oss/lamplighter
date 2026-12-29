@@ -59,3 +59,15 @@ Starting again from a clean copy would throw away paid work. The next agent sees
 ## 2026-12-23: Imported loops start paused
 
 The original scheduler still has the task. An import that was active would run it twice.
+
+## 2026-12-29: Plan limits come from the agents, not from logs
+
+Candlemark, an earlier tool, worked limits out from transcripts, a price table and a status line command added to the user's Claude Code settings. Claude Code now prints its limits at the start of every headless run and answers `claude -p "/usage"` without calling a model (checked with 2.1.352). So Lamplighter reads no transcripts, keeps no price list and edits no settings. The text of `/usage` is not a documented format: when it can't be read, the limit counts as unknown.
+
+## 2026-12-29: Not knowing a limit never stops a run
+
+A held run is a missed run if the reason is wrong. So unknown limits, old readings and unread formats all mean "go ahead", and the usage-limit handling of 0.3.0 is the safety net.
+
+## 2026-12-29: Waiting is on by default, keeping room free is not
+
+A run that starts with 2% left fails halfway and wastes that 2%, so waiting is better for everyone. How much to keep for yourself is a preference, so it starts at 0.

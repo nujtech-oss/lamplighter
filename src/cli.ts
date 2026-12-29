@@ -12,6 +12,7 @@ import { describeCron, nextRuns } from "./core/cron";
 import { doctor, type DoctorLevel } from "./core/doctor";
 import { repoRoot } from "./core/git";
 import { importLoops, saveImported } from "./core/interop";
+import { forecast, LimitStore, REPORTS_LIMITS, windowLabel } from "./core/limits";
 import type { LiveStep } from "./core/liveLog";
 import { discover, SOURCE_LABELS } from "./core/inventory";
 import { parseLoopFile } from "./core/loopFile";
@@ -19,12 +20,13 @@ import { conflictFollowUp, runLoop } from "./core/runner";
 import { RunLog } from "./core/runLog";
 import type { AgentId } from "./core/types";
 import { resolveCommand, widenedPath } from "./core/agentPath";
-import { dueLoops, JOB_LABEL, launchdPlist, loadRegistry, saveRegistry, SCHEDULER_MARKER, systemdUnits, windowsTickCmd } from "./core/scheduler";
+import { dueLoops, gateByLimits, JOB_LABEL, launchdPlist, loadRegistry, saveRegistry, SCHEDULER_MARKER, systemdUnits, windowsTickCmd } from "./core/scheduler";
 
 const HOME = os.homedir();
 const STATE_DIR = process.env.LAMPLIGHTER_HOME || path.join(HOME, ".lamplighter");
 const REGISTRY = path.join(STATE_DIR, "registry.json");
 const log = new RunLog(path.join(STATE_DIR, "runs"));
+const limits = new LimitStore(path.join(STATE_DIR, "limits.jsonl"));
 
 const HELP = `lamp: Lamplighter command line
 
@@ -36,6 +38,7 @@ const HELP = `lamp: Lamplighter command line
   lamp fix <run-id>           Follow-up run that resolves the conflicts a held run reported
   lamp stop <run-id>          Stop a run that is going; its partial work is kept
   lamp runs                   Recent runs
+  lamp limits [--json]        How full your Claude Code and Codex limits are, and where they are going
   lamp import <file>          Turn another scheduler's task into a paused loop in this repo. Reads VS Code
       [--task N] [--name N]   *.automation.md, a Claude Desktop SKILL.md, and claude-code-scheduler or Claude
       [--agent A]             Code task files (.json; --task picks one, counting from 1)
@@ -153,7 +156,7 @@ async function main(): Promise<void> {
     case "run": {
       if (!a1) throw new Error("usage: lamp run <loop>");
       const repo = arg("--repo") ? path.resolve(arg("--repo")!) : await currentRepo();
-      const rec = await runLoop({ repoRoot: repo, loopFile: await loopPath(repo, a1), log, ticket: arg("--ticket"), signal: stopSignal(), onStep: printStep });
+      const rec = await runLoop({ repoRoot: repo, loopFile: await loopPath(repo, a1), log, limits, ticket: arg("--ticket"), skipAgents: arg("--skip-agents")?.split(",") as AgentId[] | undefined, skipReason: arg("--skip-reason"), signal: stopSignal(), onStep: printStep });
       console.log(`${rec.loop} ${rec.id}: ${rec.status}${rec.reason ? `: ${rec.reason}` : ""}`);
       for (const f of rec.guardFindings ?? []) console.log(`  ${f.severity === "block" ? "BLOCK" : "warn "} ${f.guard}: ${f.message}${f.file ? ` (${f.file}${f.line ? `:${f.line}` : ""})` : ""}`);
       if (rec.branch) console.log(`  branch ${rec.branch}`);
@@ -165,7 +168,7 @@ async function main(): Promise<void> {
       if (!held) throw new Error(`no run ${a1}`);
       if (!conflictFollowUp(held)) throw new Error(`run ${a1} has no conflicts to fix`);
       const repo = await currentRepo();
-      const rec = await runLoop({ repoRoot: repo, loopFile: await loopPath(repo, held.loop), log, fixOf: held, signal: stopSignal(), onStep: printStep });
+      const rec = await runLoop({ repoRoot: repo, loopFile: await loopPath(repo, held.loop), log, limits, fixOf: held, signal: stopSignal(), onStep: printStep });
       console.log(`${rec.loop} ${rec.id}: ${rec.status}${rec.reason ? `: ${rec.reason}` : ""}`);
       return;
     }
@@ -196,13 +199,35 @@ async function main(): Promise<void> {
           spawn(process.execPath, [__filename, "cleanup"], { detached: true, stdio: "ignore" }).unref();
         }
         await saveRegistry(REGISTRY, reg);
-        for (const d of due) {
+        const before = reg.waiting ?? {};
+        if (!due.length && !Object.keys(before).length) return;
+        const gated = await gateByLimits(due, before, new Date(), { runs: await log.recent(), readings: (agents) => limits.fresh(agents, 5 * 60_000) });
+        if (JSON.stringify(gated.waiting) !== JSON.stringify(before)) {
+          // Read again: asking an agent takes seconds, and the editor may have added a repo meanwhile.
+          await saveRegistry(REGISTRY, { ...(await loadRegistry(REGISTRY)), waiting: gated.waiting });
+          for (const [k, w] of Object.entries(gated.waiting)) if (!before[k]) console.log(`${new Date().toISOString()} holding ${w.name}: ${w.reason}`);
+        }
+        for (const d of gated.start) {
           // Each run is its own detached process, so one long loop never delays the others.
-          const child = spawn(process.execPath, [__filename, "run", d.loopFile, "--repo", d.repo], { detached: true, stdio: "ignore", cwd: d.repo });
+          const child = spawn(process.execPath, [__filename, "run", d.loopFile, "--repo", d.repo, ...(d.skip.length ? ["--skip-agents", d.skip.join(","), "--skip-reason", d.reason ?? ""] : [])], { detached: true, stdio: "ignore", cwd: d.repo });
           child.unref();
           console.log(`${new Date().toISOString()} started ${d.name}${d.catchUp ? " (catch-up)" : ""}`);
         }
       });
+      return;
+    }
+    case "limits": {
+      const now = Date.now();
+      const all = forecast(await limits.fresh(Object.keys(REPORTS_LIMITS) as AgentId[], 60_000), now);
+      const waiting = Object.values((await loadRegistry(REGISTRY)).waiting ?? {});
+      if (process.argv.includes("--json")) return void console.log(JSON.stringify({ limits: all.map((f) => ({ ...f, readAt: new Date(f.readAt), resetsAt: f.resetsAt && new Date(f.resetsAt), runsOutAt: f.runsOutAt && new Date(f.runsOutAt) })), waiting }, null, 2));
+      for (const f of all) {
+        const when = f.resetsAt ? `, resets ${new Date(f.resetsAt).toLocaleString()}` : "";
+        const going = f.runsOutAt ? `, at this pace full at ${new Date(f.runsOutAt).toLocaleString()}` : f.resetsAt && f.usedPct > 0 && f.usedPct < 100 ? `, about ${Math.round(f.projectedPct)}% by then` : "";
+        console.log(`${AGENT_CLI[f.agent].label.padEnd(12)} ${windowLabel(f.window).padEnd(26)} ${String(Math.round(f.usedPct)).padStart(3)}% used${when}${going}`);
+      }
+      if (!all.length) console.log("No limits to show. Claude Code (signed in with a plan) and Codex report theirs; the others do not.");
+      for (const w of waiting) console.log(`waiting: ${w.name}: ${w.reason}${w.until ? `, until ${new Date(w.until).toLocaleString()}` : ""}`);
       return;
     }
     case "import": {

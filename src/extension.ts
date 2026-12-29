@@ -11,6 +11,7 @@ import { AGENT_CLI, resolveCommand } from "./core/agentPath";
 import { cleanUp, CLEANUP_MONTHS, planCleanup, type CleanupPlan } from "./core/cleanup";
 import { defaultBase, git, gitVersion } from "./core/git";
 import { importLoops, saveImported } from "./core/interop";
+import { forecast, LimitStore, REPORTS_LIMITS } from "./core/limits";
 import { discover, SOURCE_LABELS } from "./core/inventory";
 import { DEFAULT_BRANCH_TEMPLATE, parseLoopFile, updateLoopText } from "./core/loopFile";
 import { archiveTarget, lamplighterDir, loopLocation, restoreTarget } from "./core/loopPaths";
@@ -18,7 +19,7 @@ import { preflight, type PreflightIssue } from "./core/preflight";
 import { RunLog } from "./core/runLog";
 import { loadRegistry, saveRegistry, SCHEDULER_MARKER } from "./core/scheduler";
 import { TEMPLATES } from "./core/templates";
-import type { InventoryEntry, RunRecord } from "./core/types";
+import type { AgentId, InventoryEntry, RunRecord } from "./core/types";
 import { Home } from "./views/home";
 import { LoopEditorProvider } from "./views/loopEditor";
 import { showRun, type RunPanelHost } from "./views/runPanel";
@@ -209,9 +210,25 @@ export function activate(context: vscode.ExtensionContext): void {
     if (fresh || !plan || Date.now() - plan.at > 120_000) plan = { at: Date.now(), value: await planCleanup(await runLog().recent(CLEANUP_MONTHS)) };
     return plan.value;
   };
-  const home = new Home({
+  // Limits are asked for only while Home is on screen, and at most every ten minutes.
+  const limitStore = new LimitStore(path.join(STATE_DIR, "limits.jsonl"));
+  let limitsAsked = 0;
+  const askLimits = async () => {
+    if (Date.now() - limitsAsked < 600_000) return;
+    limitsAsked = Date.now();
+    const used = new Set<AgentId>();
+    for (const e of entries.filter((x) => x.managed && !x.archived)) {
+      const loop = parseLoopFile(await fs.readFile(e.file, "utf8").catch(() => ""), path.basename(e.file, ".loop.md")).loop;
+      for (const a of loop && loop.billing !== "api-key" ? [loop.agent, ...loop.fallback] : []) if (REPORTS_LIMITS[a]) used.add(a);
+    }
+    await limitStore.fresh([...used], 600_000);
+    await home.refresh();
+  };
+  const home: Home = new Home({
     data: async () => {
+      void askLimits().catch(() => undefined);
       const now = new Date();
+      const waiting = Object.values((await loadRegistry(REGISTRY)).waiting ?? {});
       const recent = (await runLog().recent()).filter((r) => !hiddenRuns.has(r.id));
       const loopsNow = await Promise.all(
         entries
@@ -227,6 +244,7 @@ export function activate(context: vscode.ExtensionContext): void {
               schedule: e.schedule,
               next: loop && loop.schedule !== "manual" ? nextRuns(loop.schedule, now, 1)[0] : undefined,
               maxUsdPerWeek: loop?.budget.maxUsdPerWeek ?? 0,
+              waiting: waiting.find((w) => w.loopFile === e.file),
               problem: issuesByFile.get(e.file)?.find((i) => i.level === "error")?.message ?? (loop ? undefined : "The loop file has errors."),
             };
           }),
@@ -238,6 +256,7 @@ export function activate(context: vscode.ExtensionContext): void {
         loops: loopsNow.map((l) => ({ ...l, repo: many ? l.repo : undefined })),
         review: recent.filter((r) => needsReview(r, hiddenRuns, seenRuns)),
         runs: recent,
+        limits: forecast(await limitStore.all(), now.getTime()),
         copies: p.copies,
         removable: p.items.length,
         now,
@@ -311,6 +330,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }
     await runLog().closeStale(new Date());
     const recent = await runLog().recent();
+    loops.setWaiting(Object.values((await loadRegistry(REGISTRY)).waiting ?? {}));
     loops.set(entries, issuesByFile, recent);
     lens.refresh();
     setRuns(recent);
@@ -319,6 +339,7 @@ export function activate(context: vscode.ExtensionContext): void {
   };
   const refreshRuns = async () => {
     const recent = await runLog().recent();
+    loops.setWaiting(Object.values((await loadRegistry(REGISTRY)).waiting ?? {}));
     loops.setRuns(recent);
     setRuns(recent);
     await updateStatus();

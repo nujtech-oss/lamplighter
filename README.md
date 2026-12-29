@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>Run AI coding agents on a schedule on your own machine.</b><br>Spend limits and safety checks before anything is pushed. Review every run in VS Code.</p>
+<p align="center"><b>Run AI coding agents on a schedule on your own machine.</b><br>Spend limits and safety checks before anything is pushed. Review every agent's work in VS Code.</p>
 
 <p align="center">
   <a href="https://open-vsx.org/extension/nujtech/lamplighter"><img src="https://img.shields.io/open-vsx/v/nujtech/lamplighter?label=Open%20VSX&color=232745" alt="Open VSX version"></a>
@@ -33,6 +33,7 @@ Lamplighter works with Claude Code, with early support for Codex, Copilot CLI an
 - **Spend you decide.** Each loop has its own runs-per-day and dollars-per-week limit, and can skip the provider's busy hours. The dollar limit needs the cost the agent reports, which today means Claude Code; the runs-per-day limit works with every agent.
 - **Watch it, or stop it.** See each step as the agent takes it, and stop a run with one click. A token limit can stop a Claude Code run that gets out of hand.
 - **Review in the morning, inside VS Code.** Runs that need you collect in an inbox with a count on the Lamplighter icon. Open one to see the agent's summary, each check's result and a diff for every file, then open a pull request, push, keep or discard.
+- **Every agent's work in one list.** Branches and pull requests that Claude Code, Codex, Copilot, Cursor and others made outside Lamplighter are there too, the riskiest first, with the reason to look.
 - **Your machine, your repo.** Each run works in its own copy of the repo (a git worktree), so your files are never touched. Loops are Markdown files you can review and commit.
 
 ## How it differs
@@ -44,7 +45,7 @@ Lamplighter works with Claude Code, with early support for Codex, Copilot CLI an
 | Spend control | Runs per day, per loop; dollars per week and tokens per run with Claude Code | Plan or account limits |
 | Before anything is pushed | Secret scan, package check, merge-conflict dry run | Varies by vendor |
 | Near a usage limit | Waits until the run fits, or another agent takes over | Varies by vendor |
-| Review | An inbox in VS Code: diff, pull request, push, keep or discard | The vendor's app or web page |
+| Review | One list in VS Code for all your agents: what to look at, diff, pull request, keep or discard | The vendor's app or web page |
 | Price | Free, Apache-2.0 | Part of the vendor's plan |
 
 ## Install
@@ -63,7 +64,7 @@ code --install-extension nujtech.lamplighter
 
 - **One agent CLI, installed and signed in:** [Claude Code](https://code.claude.com/docs), or (early support) Codex, Copilot CLI or Cursor CLI. Loops run with your own account.
 - **git**, and a repo for the loop to work in.
-- **GitHub CLI (`gh`)**, for loops that open pull requests by themselves. The **Open pull request** button works without it, through the browser.
+- **GitHub CLI (`gh`)**, for loops that open pull requests by themselves, and to list agents' pull requests. The **Open pull request** button works without it, through the browser.
 - **macOS, Linux or Windows.** The scheduler is one per-minute job: launchd, systemd or Task Scheduler.
 - Scheduled runs need the computer awake. If it slept through a run, the loop runs once when it wakes (runs missed more than 7 days ago are skipped).
 
@@ -111,6 +112,23 @@ The task, schedule, agent, safety checks and limits are on one page. Branches, t
 Each run shows what the agent did and why, every safety check with its result (passes included), the files it changed with a side-by-side diff, and what it cost.
 
 **Open pull request** pushes the run's branch and opens a pull request with the agent's summary and the check results.
+
+## Review other agents' work
+
+![Agent work: a branch with the points to look at, its changes, and what you can do with it](images/screens/agent-work.png)
+
+**Agent work** in the sidebar, and the same list on Home, collects what your agents left behind anywhere in the repos you have open: local branches and worktrees, branches a cloud agent pushed, and open pull requests. You don't need a loop for it.
+
+**Where to look** names what deserves care in each one: CI workflows, agent instructions, dependencies, sign-in code, migrations, removed or skipped tests, conflicts, failing checks, leaked keys. It is a list of simple rules that tells you where to start. It does not judge whether the change is right.
+
+Then decide:
+
+- **Open pull request**, or **Approve on GitHub** if there is one already.
+- **Send it back** with a note. On a pull request it is posted as a review; for a branch you get a prompt to paste into the agent.
+- **Discard** closes the pull request and removes the local branch and its working copy. **Undo** brings them back for 30 days. Branches on GitHub are never deleted.
+- **Mark reviewed** takes it off the list until the agent commits again.
+
+An agent's work is recognised by its branch name (`claude/`, `codex/`, `copilot/`, `cursor/` and so on), its worktree folder or its GitHub account. Branches older than 14 days are left out. Of the pull requests you open yourself, only those from an agent's branch are listed, and a teammate's are left to them. Pull requests need the [GitHub CLI](https://cli.github.com), signed in.
 
 ## Plan limits
 
@@ -174,6 +192,7 @@ lamp fix <run-id>          # follow-up run that resolves a held run's conflicts
 lamp list                  # every scheduled agent task Lamplighter can find
 lamp import <file>         # turn another scheduler's task into a paused loop
 lamp cleanup --dry-run     # which old working copies would be removed
+lamp work                  # branches and pull requests other agents left to review
 lamp limits                # how full your plan limits are, and what waits for them
 lamp doctor                # check agents, git, gh, the scheduler and every loop
 ```
@@ -187,6 +206,7 @@ Lamplighter also lists the scheduled tasks you already have elsewhere (Claude De
 | `lamplighter.openLoopsIn` | `form` | Open loop files in the form or as text. |
 | `lamplighter.openLiveView` | on | Open the live page when you press Run now. |
 | `lamplighter.notifications` | `needsReview` | `needsReview`: notify when a background run fails, is held or has changes to review. `all`: every finished run. `off`: none. |
+| `lamplighter.agentWork` | `all` | `all`: list other agents' branches and pull requests. `local`: branches only, GitHub is never asked. `off`: neither. |
 | `lamplighter.scanClaudeDesktop` | on | List Claude Desktop local scheduled tasks. |
 | `lamplighter.scanClaudeCode` | on | List Claude Code session tasks and claude-code-scheduler files. |
 | `lamplighter.scanVSCodeAutomations` | on | List exported VS Code automations. |
@@ -197,7 +217,7 @@ Lamplighter does the git work, not the agent, so your push and branch settings h
 
 ## Privacy and costs
 
-Lamplighter sends no telemetry. Loops, run logs and settings stay on your machine (`~/.lamplighter`), and secrets are scrubbed from the run log. Loops run with your own agent accounts, so their usage and costs are yours; set the limits in each loop to cap them.
+Lamplighter sends no telemetry. Loops, run logs and settings stay on your machine (`~/.lamplighter`), and secrets are scrubbed from the run log. If the GitHub CLI is signed in, Lamplighter uses it to read the open pull requests of the repos you have open, while Home or Agent work is on screen; `lamplighter.agentWork` turns that off. Loops run with your own agent accounts, so their usage and costs are yours; set the limits in each loop to cap them.
 
 - **Tokens per run** counts input and output, without cached tokens. The count during a run is an estimate and is checked after each step, so a run can end somewhat over the limit. Claude Code uses 25,000 to 40,000 tokens before it starts on the task, so limits under 50,000 stop most runs early.
 - **An API key on your computer** (for example `ANTHROPIC_API_KEY`) can make an agent charge that key instead of your plan. The run page tells you when one is set. **Use my plan only**, under Advanced, hides it from the agent.

@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { AGENT_CLI } from "../core/agentPath";
+import type { WorkItem } from "../core/agentWork";
 import { windowLabel, type LimitForecast } from "../core/limits";
 import type { RunRecord } from "../core/types";
 import { runNotice } from "./inbox";
 import { esc } from "./html";
+import { lineCount, riskPill } from "./workPage";
 import { ago, loopStats, whenShort } from "./rowText";
 
 export interface HomeLoop {
@@ -29,6 +31,8 @@ export interface HomeData {
   loops: HomeLoop[];
   /** Runs waiting for a decision, newest first. */
   review: RunRecord[];
+  /** Branches and pull requests other agents left to review, riskiest first. */
+  work: WorkItem[];
   /** Every recent run that is not archived, newest first. */
   runs: RunRecord[];
   /** Where the plans' limits stand; empty when no agent has said. */
@@ -147,6 +151,15 @@ function runRow(r: RunRecord, now: Date, button: string, primary = false): strin
 <button ${primary ? 'class="primary" ' : ""}data-act="openRun" data-arg="${esc(r.id)}">${button}</button></li>`;
 }
 
+function workCard(d: HomeData): string {
+  if (!d.work.length) return "";
+  const many = new Set(d.work.map((i) => i.root)).size > 1;
+  const row = (i: WorkItem) => `<li><div class="grow"><div><b>${esc(short(i.title, 90))}</b> ${riskPill(i.risk)}</div>
+<div class="sub">${esc([i.agent, many ? i.repo : "", i.pr ? `#${i.pr.number}` : i.branch, lineCount(i), ago(i.updatedAt, d.now)].filter(Boolean).join(" · "))}</div>${i.risk.reasons[0] ? `<div class="sub">${esc(short(i.risk.reasons[0].message, 140))}</div>` : ""}</div>
+<button data-act="openWork" data-arg="${esc(i.id)}">Review</button></li>`;
+  return `<section class="card"><div class="head"><h2>Other agents' work</h2><span class="sub">${plural(d.work.length, "branch or pull request", "branches and pull requests")} to review</span></div><ul class="list">${d.work.slice(0, 5).map(row).join("")}</ul>${d.work.length > 5 ? `<div class="help">And ${d.work.length - 5} more under Agent work in the sidebar.</div>` : ""}</section>`;
+}
+
 /** Everything inside the page. The shell stays; this part is replaced when something changed. */
 export function homeBody(d: HomeData): string {
   const header = `<header class="top"><div class="title"><h1>Lamplighter</h1>
@@ -156,7 +169,7 @@ export function homeBody(d: HomeData): string {
   if (!d.loops.length && !d.runs.length) {
     return `${header}<section class="card welcome"><h2>Let an agent do the routine work</h2>
 <p>A loop is a task an AI agent does on a schedule, such as fixing failing tests every night. It works in its own copy of your repo, every change is checked, and nothing is pushed unless you say so.</p>
-<div class="row"><button class="primary" data-act="newLoop">Create your first loop</button><button data-act="importLoop">Import an existing schedule</button><button data-act="checkSetup">Check setup</button></div></section>${footer}`;
+<div class="row"><button class="primary" data-act="newLoop">Create your first loop</button><button data-act="importLoop">Import an existing schedule</button><button data-act="checkSetup">Check setup</button></div></section>${workCard(d)}${footer}`;
   }
   const week = d.runs.filter((r) => d.now.getTime() - new Date(r.startedAt).getTime() < 7 * DAY_MS).reduce((a, r) => a + (r.costUsd ?? 0), 0);
   const running = d.runs.filter((r) => r.status === "running").length;
@@ -173,6 +186,7 @@ ${tile(soon ? whenShort(soon.next!, d.now) : "None", soon ? `next: ${soon.name}`
 ${tile(money(week), "spent in 7 days, as agents report it")}
 </div>
 ${d.review.length ? `<section class="card"><div class="head"><h2>Needs review</h2></div><ul class="list">${d.review.slice(0, 5).map((r) => runRow(r, d.now, "Review", true)).join("")}</ul>${d.review.length > 5 ? `<div class="help">And ${d.review.length - 5} more under Recent runs in the sidebar.</div>` : ""}</section>` : ""}
+${workCard(d)}
 ${limitsCard(d)}
 ${chart(d.runs, d.now)}
 <section class="card"><div class="head"><h2>Loops</h2><span class="sub">${plural(d.loops.length, "loop")} in this window</span></div>

@@ -14,4 +14,4 @@ Only the latest release gets security fixes.
 
 ## What Lamplighter stores
 
-Everything stays on your machine. Run logs are in `~/.lamplighter/runs` with secrets scrubbed. Lamplighter sends no telemetry.
+Everything stays on your machine. Run logs are in `~/.lamplighter/runs` with secrets scrubbed. Lamplighter sends no telemetry. To list pull requests it asks GitHub through your own GitHub CLI sign-in; set `lamplighter.agentWork` to `local` to turn that off. Decisions about agents' work are in `~/.lamplighter/decisions.jsonl`.

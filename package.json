@@ -2,7 +2,7 @@
   "name": "lamplighter",
   "displayName": "Lamplighter",
   "description": "Run AI coding agents on a schedule on your own machine, with spend limits and safety checks before anything is pushed. Works with Claude Code; early support for Codex, Copilot CLI and Cursor CLI.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "publisher": "nujtech",
   "author": {
@@ -63,6 +63,10 @@
         {
           "id": "lamplighter.runs",
           "name": "Recent runs"
+        },
+        {
+          "id": "lamplighter.work",
+          "name": "Agent work"
         }
       ]
     },
@@ -228,6 +232,24 @@
         "title": "Clean up working copies",
         "category": "Lamplighter",
         "icon": "$(clear-all)"
+      },
+      {
+        "command": "lamplighter.openWork",
+        "title": "Review agent work",
+        "category": "Lamplighter",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "lamplighter.refreshWork",
+        "title": "Look for agent work",
+        "category": "Lamplighter",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "lamplighter.undoWork",
+        "title": "Undo decision",
+        "category": "Lamplighter",
+        "icon": "$(discard)"
       }
     ],
     "menus": {
@@ -286,6 +308,11 @@
           "command": "lamplighter.cleanUp",
           "when": "view == lamplighter.runs",
           "group": "1_clean@1"
+        },
+        {
+          "command": "lamplighter.refreshWork",
+          "when": "view == lamplighter.work",
+          "group": "navigation@1"
         }
       ],
       "view/item/context": [
@@ -397,6 +424,16 @@
           "command": "lamplighter.importLoop",
           "when": "view == lamplighter.loops && viewItem == external",
           "group": "1_run@1"
+        },
+        {
+          "command": "lamplighter.undoWork",
+          "when": "view == lamplighter.work && viewItem == decision",
+          "group": "inline@1"
+        },
+        {
+          "command": "lamplighter.undoWork",
+          "when": "view == lamplighter.work && viewItem == decision",
+          "group": "1_undo@1"
         }
       ],
       "editor/title": [
@@ -480,6 +517,14 @@
         {
           "command": "lamplighter.stopRun",
           "when": "false"
+        },
+        {
+          "command": "lamplighter.openWork",
+          "when": "false"
+        },
+        {
+          "command": "lamplighter.undoWork",
+          "when": "false"
         }
       ]
     },
@@ -533,6 +578,21 @@
           "type": "boolean",
           "default": true,
           "description": "Open a run's live page when you press Run now. Scheduled runs never open anything by themselves."
+        },
+        "lamplighter.agentWork": {
+          "type": "string",
+          "enum": [
+            "all",
+            "local",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Branches in the open repos, and open pull requests through your GitHub CLI sign-in.",
+            "Only branches in the open repos. GitHub is never asked.",
+            "Do not look for other agents' work."
+          ],
+          "default": "all",
+          "description": "Where Lamplighter looks for work that other coding agents left to review. It looks only while Home or the Agent work view is on screen."
         }
       }
     },
@@ -556,6 +616,10 @@
       {
         "view": "lamplighter.runs",
         "contents": "Runs appear here. Click one to see what the agent did, the diff, and to keep or discard it."
+      },
+      {
+        "view": "lamplighter.work",
+        "contents": "Branches and pull requests from Claude Code, Codex, Copilot, Cursor and other agents appear here, the ones to look at closely first. Nothing is waiting."
       }
     ],
     "walkthroughs": [

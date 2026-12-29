@@ -71,3 +71,23 @@ A held run is a missed run if the reason is wrong. So unknown limits, old readin
 ## 2026-12-29: Waiting is on by default, keeping room free is not
 
 A run that starts with 2% left fails halfway and wastes that 2%, so waiting is better for everyone. How much to keep for yourself is a preference, so it starts at 0.
+
+## 2026-12-29: Other agents' work is part of Lamplighter, not a tool of its own
+
+It was built first as a separate command line tool with a web page (Dawnlight). Reviewing is what people open Lamplighter for in the morning, and they should not have to look in two places. What moved is the list, the reasons and the decisions; the web server and its own configuration did not.
+
+## 2026-12-29: Agent work means an agent's own branch, not any commit an agent helped with
+
+A co-author line would also match every branch people make with an agent at their side, which they know already. So only branch names, worktree folders and GitHub accounts count.
+
+## 2026-12-29: Points with reasons, not an AI review
+
+Each reason is a fixed rule that can be checked in the diff in seconds. It costs nothing, works offline and never claims that a change is correct.
+
+## 2026-12-29: A decision holds for one commit
+
+If the agent commits again, what was approved is no longer what is there. Before pushing, approving or discarding a branch, Lamplighter checks that it still is at the commit the page shows.
+
+## 2026-12-29: Discard can be undone, and never deletes on GitHub
+
+The commits stay under a private ref for 30 days. A working copy with uncommitted changes stops the discard, because the agent may still be at work. Deleting a branch on GitHub can hit other people, so that stays on GitHub.

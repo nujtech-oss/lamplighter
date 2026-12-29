@@ -57,6 +57,11 @@ vscode.postMessage({ type: "ready" });
 </script></body></html>`;
   }
 
+  /** The page is open and on screen. */
+  get visible(): boolean {
+    return !!this.panel?.visible;
+  }
+
   /** Redraw if the page is open, on screen and something changed. */
   async refresh(): Promise<void> {
     if (!this.panel?.visible) return;

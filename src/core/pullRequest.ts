@@ -45,35 +45,54 @@ export function prText(rec: RunRecord): { title: string; body: string } {
   };
 }
 
-function runCommand(cmd: string, args: string[], cwd: string): Promise<{ code: number; stdout: string; stderr: string }> {
+export function runCommand(cmd: string, args: string[], cwd: string): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve) =>
-    execFile(cmd, args, { cwd, timeout: 60_000, env: { ...process.env, PATH: widenedPath(), GH_PROMPT_DISABLED: "1", NO_COLOR: "1" } }, (err, stdout, stderr) =>
+    execFile(cmd, args, { cwd, timeout: 60_000, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, PATH: widenedPath(), GH_PROMPT_DISABLED: "1", NO_COLOR: "1" } }, (err, stdout, stderr) =>
       resolve({ code: err ? 1 : 0, stdout: String(stdout), stderr: String(stderr) || (err ? err.message : "") }),
     ),
   );
 }
 
+export interface PrRequest {
+  root: string;
+  branch: string;
+  base: string;
+  title: string;
+  body: string;
+  /** Where to run git and gh: the branch's working copy, if it has one. */
+  cwd?: string;
+  /** The branch is only on GitHub, so there is nothing to push. */
+  pushed?: boolean;
+}
+
 /**
- * Push the run's branch and open a pull request into the branch the run started from. Uses the GitHub CLI; when
- * it is missing, signed out or refuses, returns GitHub's own "open a pull request" page to finish in the browser.
+ * Push a branch and open a pull request for it. Uses the GitHub CLI; when it is missing, signed out or refuses,
+ * returns GitHub's own "open a pull request" page to finish in the browser.
  */
-export async function openPullRequest(rec: RunRecord, baseBranch: string, deps: PrDeps = {}): Promise<PrResult> {
-  const { repoRoot: root, branch } = rec;
-  if (!root || !branch) throw new Error("this run has no branch");
-  if (branch === baseBranch) throw new Error(`the run worked on ${baseBranch} itself, so there is nothing to open a pull request from`);
+export async function pushAndOpen(p: PrRequest, deps: PrDeps = {}): Promise<PrResult> {
+  const { root, branch, base } = p;
   const repo = await githubRemote(root);
   if (!repo) throw new Error("this repo's origin is not on github.com");
-  const cwd = rec.worktree && (await fs.stat(rec.worktree).then(() => true, () => false)) ? rec.worktree : root;
-  const push = await git(cwd, ["push", "--set-upstream", "origin", branch]);
-  if (push.code !== 0) throw new Error(`push failed: ${push.stderr.trim()}`);
+  const cwd = p.cwd && (await fs.stat(p.cwd).then(() => true, () => false)) ? p.cwd : root;
+  if (!p.pushed) {
+    const push = await git(cwd, ["push", "--set-upstream", "origin", branch]);
+    if (push.code !== 0) throw new Error(`push failed: ${push.stderr.trim()}`);
+  }
 
-  const page = `${repo}/compare/${encodeURIComponent(baseBranch)}...${encodeURIComponent(branch)}?expand=1`;
+  const page = `${repo}/compare/${encodeURIComponent(base)}...${encodeURIComponent(branch)}?expand=1`;
   const gh = await (deps.gh ?? (() => resolveCommand("gh")))();
   if (!gh) return { url: page, how: "browser", note: "The GitHub CLI (gh) is not installed." };
-  const { title, body } = prText(rec);
-  const r = await (deps.run ?? runCommand)(gh, ["pr", "create", "--head", branch, "--base", baseBranch, "--title", title, "--body", body], cwd);
+  const r = await (deps.run ?? runCommand)(gh, ["pr", "create", "--head", branch, "--base", base, "--title", p.title, "--body", p.body], cwd);
   const url = /https:\/\/\S+\/pull\/\d+/.exec(`${r.stdout}\n${r.stderr}`)?.[0];
   if (r.code === 0 && url) return { url, how: "created" };
   if (url && /already exists/i.test(r.stderr)) return { url, how: "existing" };
   return { url: page, how: "browser", note: `gh: ${scrubText(r.stderr.trim().split("\n")[0] || "could not create the pull request")}` };
+}
+
+/** Push the run's branch and open a pull request into the branch the run started from. */
+export async function openPullRequest(rec: RunRecord, baseBranch: string, deps: PrDeps = {}): Promise<PrResult> {
+  const { repoRoot: root, branch } = rec;
+  if (!root || !branch) throw new Error("this run has no branch");
+  if (branch === baseBranch) throw new Error(`the run worked on ${baseBranch} itself, so there is nothing to open a pull request from`);
+  return pushAndOpen({ root, branch, base: baseBranch, cwd: rec.worktree, ...prText(rec) }, deps);
 }

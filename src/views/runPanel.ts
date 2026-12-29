@@ -9,12 +9,15 @@ import { windowLabel } from "../core/limits";
 import { git } from "../core/git";
 import { AGENT_CLI } from "../core/agentPath";
 import type { LiveStep } from "../core/liveLog";
+import { parseDiff } from "../core/diff";
+import { assess, type Risk } from "../core/risk";
 import { githubRemote, openPullRequest } from "../core/pullRequest";
 import type { RunLog } from "../core/runLog";
 import type { RunRecord } from "../core/types";
 import { checksHtml } from "./checks";
 import { BASE_CSS, esc, nonce } from "./html";
 import { liveHtml, liveUpdate } from "./live";
+import { riskList } from "./workPage";
 
 export interface RunPanelHost {
   runAgain(rec: RunRecord): Promise<void>;
@@ -61,6 +64,15 @@ async function changes(rec: RunRecord): Promise<FileChange[]> {
       const [st = "M", ...rest] = l.split("\t");
       return { status: st.slice(0, 1), file: rest.join("\t") };
     });
+}
+
+/** What to look at first in a run's changes. The checks have their own card, so secrets and conflicts are left out. */
+async function runRisk(rec: RunRecord): Promise<Risk | undefined> {
+  const inCopy = !!rec.worktree && (await exists(rec.worktree));
+  const where = inCopy ? rec.worktree : rec.repoRoot;
+  if (!where || !rec.startCommit || (!inCopy && !rec.branch)) return undefined;
+  const r = await git(where, ["-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", "--unified=0", "--src-prefix=a/", "--dst-prefix=b/", rec.startCommit, ...(inCopy ? [] : [rec.branch!])]);
+  return r.code === 0 ? assess(parseDiff(r.stdout)) : undefined;
 }
 
 async function exists(p: string): Promise<boolean> {
@@ -148,7 +160,7 @@ async function render(p: vscode.WebviewPanel, rec: RunRecord, host: RunPanelHost
   const tip = branchExists ? (await git(rec.repoRoot!, ["rev-parse", `refs/heads/${rec.branch}`])).stdout.trim() : "";
   const hasCommits = !!tip && tip !== rec.startCommit;
   if (panels.get(rec.id) !== p) return; // closed meanwhile
-  p.webview.html = runPageHtml(p.webview.cspSource, n, rec, files, { branchExists, wtExists, hasRemote, pushed, hasCommits, github }, steps);
+  p.webview.html = runPageHtml(p.webview.cspSource, n, rec, files, { branchExists, wtExists, hasRemote, pushed, hasCommits, github, risk: files.length ? await runRisk(rec) : undefined }, steps);
   if (live) follow(p, rec, host);
   else await host.ended(rec);
 
@@ -233,7 +245,7 @@ const HEADLINE: Record<RunRecord["status"], string> = {
   held: "Held for review",
 };
 
-export function runPageHtml(csp: string, n: string, rec: RunRecord, files: FileChange[], s: { branchExists: boolean; wtExists: boolean; hasRemote: boolean; pushed: boolean; hasCommits: boolean; github?: boolean }, steps: LiveStep[] = []): string {
+export function runPageHtml(csp: string, n: string, rec: RunRecord, files: FileChange[], s: { branchExists: boolean; wtExists: boolean; hasRemote: boolean; pushed: boolean; hasCommits: boolean; github?: boolean; risk?: Risk }, steps: LiveStep[] = []): string {
   const running = rec.status === "running";
   const pill = rec.status === "succeeded" ? "on" : rec.stopped ? "off" : rec.status === "failed" ? "failed" : rec.status === "held" ? "held" : "manual";
   const conflicts = (rec.guardFindings ?? []).some((f) => f.guard === "conflict" && f.severity === "block");
@@ -281,6 +293,7 @@ ${rec.errorOutput ? `<details style="margin-top:12px"><summary>Agent error outpu
 </section>
 
 ${checksHtml(rec)}
+${s.risk?.reasons.length ? `<section class="card"><div class="head"><h2>Where to look</h2></div>${riskList(s.risk)}</section>` : ""}
 
 ${
   files.length

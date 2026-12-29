@@ -20,6 +20,8 @@
   <a href="https://github.com/nujtech-oss/lamplighter/blob/main/CONTRIBUTING.md">Contribute</a>
 </p>
 
+<p align="center"><a href="https://www.youtube.com/shorts/7in1Gh2PCRI"><img src="https://raw.githubusercontent.com/nujtech-oss/lamplighter/main/images/reel-cover.jpg" alt="Play the Lamplighter reel, about 30 seconds" width="220"></a></p>
+
 Lamplighter works with Claude Code, with early support for Codex, Copilot CLI and Cursor CLI, in VS Code and its forks. Free and open source.
 
 ![Create a loop, run it, and review the result with every safety check shown](images/screens/hero.gif)

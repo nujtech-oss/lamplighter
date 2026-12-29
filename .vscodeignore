@@ -20,3 +20,4 @@ images/screens/**
 .store/**
 # Packaged from .store/README.md instead (tools/store-readme.mjs).
 README.md
+images/reel-cover.jpg

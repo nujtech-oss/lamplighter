@@ -697,7 +697,7 @@
     "@types/vscode": "~1.95.0",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
-    "typescript": "~5.9.0",
+    "typescript": "~7.1.2",
     "vitest": "^4.1.12"
   },
   "bin": {

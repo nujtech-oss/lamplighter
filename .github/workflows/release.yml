@@ -14,8 +14,8 @@ jobs:
       contents: write   # create the GitHub release
       id-token: write   # Marketplace trusted publishing (OIDC)
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm run typecheck
@@ -26,10 +26,8 @@ jobs:
         run: node tools/store-readme.mjs && npx vsce package --no-dependencies --readme-path .store/README.md -o lamplighter.vsix
       - name: Publish to VS Code Marketplace (trusted publishing, no token)
         run: npx vsce publish --oidc --packagePath lamplighter.vsix --skip-duplicate
-      - name: Publish to Open VSX
-        run: npx --yes ovsx publish lamplighter.vsix -p "$OVSX_PAT" --skip-duplicate
-        env:
-          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+      - name: Publish to Open VSX (trusted publishing, no token)
+        run: npx --yes ovsx@1 publish lamplighter.vsix --trusted-publishing --skip-duplicate
       - name: GitHub release with the .vsix attached
         run: gh release create "$GITHUB_REF_NAME" lamplighter.vsix --generate-notes --verify-tag
         env:

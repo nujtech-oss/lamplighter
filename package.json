@@ -722,6 +722,6 @@
     "workspace"
   ],
   "overrides": {
-    "minimatch": "^11.0.18"
+    "minimatch": "^11.0.31"
   }
 }

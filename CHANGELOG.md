@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1 - 2026-12-30
+
+- The store page now has a 30-second video of the tool. Nothing changes in how it works.
+- Built with updated tools (TypeScript 7).
+
 ## 0.5.0 - 2026-12-29
 
 - **Agent work: review what other agents did, in one list.** Branches and pull requests from Claude Code, Codex, Copilot, Cursor, Jules, Devin, OpenHands and Aider now show up on Home and in a new "Agent work" view, also when Lamplighter did not start them and you have no loops. Merged work is left out, squash merges included.
